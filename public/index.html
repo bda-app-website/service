@@ -23,11 +23,15 @@ input,textarea,select{font:inherit;color:inherit}
 svg{flex:none}
 
 /* ---------- sign in ---------- */
-.gate{min-height:100%;display:grid;place-items:center;padding:24px;background:var(--side)}
+.gate{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--side)}
 .gate .box{background:#fff;border-radius:20px;padding:30px 26px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 40px rgba(80,40,20,.12)}
 .gate h1{font:400 28px var(--h);margin:10px 0 4px}.gate p{color:var(--muted);margin:0 0 20px}
 .gbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:#fff;font-weight:600;font-size:16px}
 .gate .err{color:var(--red);font-weight:500;margin-top:14px}
+.gate .ok{color:#2e7a43;font-weight:500;margin-top:14px}
+.gate .or{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:13.5px;margin:18px 0 12px}.gate .or::before,.gate .or::after{content:'';flex:1;height:1px;background:var(--line)}
+.gate form{display:flex;flex-direction:column;gap:8px}.gate form .tx{width:100%;padding:11px 12px;font-size:16px}
+.linkb{color:var(--red);font-weight:500;font-size:14px;margin-top:12px;text-decoration:underline}
 
 /* ---------- control layout ---------- */
 .ctl{display:grid;grid-template-columns:200px minmax(0,1fr) 340px;height:100%;height:100dvh}

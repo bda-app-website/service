@@ -265,11 +265,55 @@ const ico = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" 
 function runControl() {
   $('#root').innerHTML = `<div class="gate" id="gate"><div class="box"><svg width="54" height="44" viewBox="0 0 640 512" fill="#C9A227"><path d="${HANDS}"/></svg><h1>Service</h1><p>Songs, Bible verses, prayer points and announcements on the projector.</p>
     <button class="gbtn" id="gbtn"><svg width="20" height="20" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button>
-    <div class="err" id="gerr" hidden></div></div></div><div id="app" hidden></div>`;
-  $('#gbtn').onclick = () => { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); firebase.auth().signInWithPopup(p).catch(e => { if (/popup/.test(e.code || '')) firebase.auth().signInWithRedirect(p); else { $('#gerr').hidden = false; $('#gerr').textContent = 'Could not sign in. Please try again.'; } }); };
+    <div class="or"><span>or sign in with your email</span></div>
+    <form id="eform" autocomplete="on"><input type="email" id="eMail" class="tx" placeholder="Email address" autocomplete="username" required value="${esc(store.get('svc_email', ''))}">
+      <input type="password" id="ePass" class="tx" placeholder="Password" autocomplete="current-password" minlength="6">
+      <button class="btn red" id="eGo" style="width:100%;padding:12px">Sign in</button></form>
+    <button class="linkb" id="eReset">New here or forgot the password? Get a link by email</button>
+    <div class="err" id="gerr" hidden></div><div class="ok" id="gok" hidden></div></div></div><div id="app" hidden></div>`;
+  const gerr = t => { $('#gok').hidden = true; $('#gerr').hidden = false; $('#gerr').textContent = t; };
+  const gok = t => { $('#gerr').hidden = true; $('#gok').hidden = false; $('#gok').textContent = t; };
+  const okMail = () => { const em = $('#eMail').value.trim().toLowerCase(); if (!em) { gerr('Type your email address first.'); return ''; } if (!OWNERS.includes(em)) { gerr('This app is only for the service leader. ' + em + ' is not on the list.'); return ''; } store.set('svc_email', em); return em; };
+  // email and password (the same Firebase sign-in as the homepage editor)
+  $('#eform').onsubmit = e => {
+    e.preventDefault(); const em = okMail(); if (!em) return; const pw = $('#ePass').value;
+    if (!pw) return gerr('Type your password, or tap the link below to set one.');
+    firebase.auth().signInWithEmailAndPassword(em, pw).catch(x => {
+      const c = x.code || '';
+      gerr(/wrong-password|invalid-credential|invalid-login|user-not-found/.test(c) ? 'Email or password is not right. If you have never set a password for this email, tap the link below.' : c === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes, or tap the link below to set a new password.' : 'Could not sign in (' + c.replace('auth/', '') + ').');
+    });
+  };
+  // a link to set a password; a new account is made the first time, and the email must be confirmed
+  $('#eReset').onclick = async () => {
+    const em = okMail(); if (!em) return;
+    try { await firebase.auth().sendPasswordResetEmail(em); gok('A link to set your password has been sent to ' + em + '. Open it, choose a password, then sign in here. Check the spam folder too.'); }
+    catch (x) {
+      if (!/user-not-found/.test(x.code || '')) return gerr('Could not send the link (' + String(x.code || '').replace('auth/', '') + ').');
+      const pw = $('#ePass').value; if (pw.length < 6) return gerr('This email has no password yet. Type the password you want (at least 6 letters or numbers) in the box above, then tap the link again.');
+      try { const r = await firebase.auth().createUserWithEmailAndPassword(em, pw); await r.user.sendEmailVerification(); await firebase.auth().signOut(); gok('Almost done. We sent an email to ' + em + '. Open it and tap the link to confirm, then sign in here with your password.'); }
+      catch (y) { gerr('Could not set the password (' + String(y.code || '').replace('auth/', '') + ').'); }
+    }
+  };
+  $('#gbtn').onclick = () => { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); firebase.auth().signInWithPopup(p).catch(e => {
+    const code = e.code || '';
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') return firebase.auth().signInWithRedirect(p);
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+    const why = {
+      'auth/unauthorized-domain': 'This address is not allowed yet. In Firebase: Authentication, Settings, Authorized domains, add service.prarthanabhavan.com.',
+      'auth/operation-not-allowed': 'Google sign-in is turned off. In Firebase: Authentication, Sign-in method, turn on Google.',
+      'auth/account-exists-with-different-credential': 'This email already signs in another way. Try the email and password sign-in on prarthanabhavan.com/admin once, or ask Claude to link the accounts.',
+      'auth/network-request-failed': 'No internet connection. Check the internet and try again.',
+      'auth/internal-error': 'Google sign-in had a problem. Close this tab, open it again and try once more.',
+      'auth/user-disabled': 'This Google account is turned off in Firebase (Authentication, Users).'
+    }[code] || 'Could not sign in. Please try again.';
+    $('#gerr').hidden = false; $('#gerr').textContent = why + (code ? ' (' + code.replace('auth/', '') + ')' : '');
+  }); };
+  firebase.auth().getRedirectResult && firebase.auth().getRedirectResult().catch(e => { $('#gerr').hidden = false; $('#gerr').textContent = 'Could not sign in (' + String(e.code || e.message).replace('auth/', '') + ').'; });
   firebase.auth().onAuthStateChanged(u => {
     if (!u) { $('#gate').hidden = false; $('#app').hidden = true; return; }
     if (!OWNERS.includes(String(u.email || '').toLowerCase())) { $('#gerr').hidden = false; $('#gerr').textContent = 'This app is only for the service leader. You are signed in as ' + u.email + '.'; firebase.auth().signOut(); return; }
+    const prov = (u.providerData || []).map(p => p && p.providerId), viaPassword = prov.length > 0 && prov.every(x => x === 'password');
+    if (viaPassword && !u.emailVerified) { u.sendEmailVerification().catch(() => {}); $('#gok').hidden = false; $('#gok').textContent = 'Please confirm your email first: we sent a link to ' + u.email + '. Open it, then sign in again.'; firebase.auth().signOut(); return; }
     C.user = u; $('#gate').hidden = true; $('#app').hidden = false; buildControl();
   });
 }
