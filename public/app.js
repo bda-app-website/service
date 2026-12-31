@@ -7,7 +7,7 @@
 const MODE = /^\/screen/.test(location.pathname) ? 'screen' : /^\/overlay/.test(location.pathname) ? 'overlay' : 'control';
 const FB = { apiKey: 'AIzaSyAEygarwzM_-wKenS5Ybmdu_QEgNSz_Hpw', authDomain: 'prarthana-bhavan.firebaseapp.com', projectId: 'prarthana-bhavan', storageBucket: 'prarthana-bhavan.firebasestorage.app', messagingSenderId: '188132771031', appId: '1:188132771031:web:07ae5e3f2ffdf18628dc92' };
 const SONGS_FB = { apiKey: 'AIzaSyCbnVxAR3k9IRT8At5nwaWq3_vefBvP1ns', authDomain: 'prarthana-bhavan-songbook.firebaseapp.com', databaseURL: 'https://prarthana-bhavan-songbook-default-rtdb.asia-southeast1.firebasedatabase.app', projectId: 'prarthana-bhavan-songbook', appId: '1:725904401908:web:5e24f0c6ffe4d6c37b85a1' };
-const OWNERS = ['matthewperike@gmail.com', 'michaelperiker@gmail.com'];
+const OWNERS = ['matthewperike@gmail.com', 'michaelperiker@gmail.com', 'prarthanabhavanbelgaum@gmail.com'];
 const HANDS = 'M272 191.91c-17.6 0-32 14.4-32 32v80c0 8.84-7.16 16-16 16s-16-7.16-16-16v-76.55c0-17.39 4.72-34.47 13.69-49.39l77.75-129.59c9.09-15.16 4.19-34.81-10.97-43.91-14.45-8.67-32.72-4.3-42.3 9.21-.2.23-.62.21-.79.48l-117.26 175.9C117.56 205.9 112 224.31 112 243.29v80.23l-90.12 30.04A31.974 31.974 0 0 0 0 383.91v96c0 10.82 8.52 32 32 32 2.69 0 5.41-.34 8.06-1.03l179.19-46.62C269.16 449.99 304 403.8 304 351.91v-128c0-17.6-14.4-32-32-32zm346.12 161.73L528 323.6v-80.23c0-18.98-5.56-37.39-16.12-53.23L394.62 14.25c-.18-.27-.59-.24-.79-.48-9.58-13.51-27.85-17.88-42.3-9.21-15.16 9.09-20.06 28.75-10.97 43.91l77.75 129.59c8.97 14.92 13.69 32 13.69 49.39V304c0 8.84-7.16 16-16 16s-16-7.16-16-16v-80c0-17.6-14.4-32-32-32s-32 14.4-32 32v128c0 51.89 34.84 98.08 84.75 112.34l179.19 46.62c2.65.69 5.37 1.03 8.06 1.03 23.48 0 32-21.18 32-32v-96c0-13.77-8.81-25.99-21.88-30.35z';
 const THEMES = [
   { id: 'church', name: 'Church', sw: 'radial-gradient(circle at 50% 20%,#6a1620,#1a0507)', fg: '#FFF8EE', dark: true },
@@ -33,6 +33,14 @@ const fs = firebase.firestore();
 const LIVE = fs.collection('service').doc('live');
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('pb-service') : null;
 
+/* announcement slides (from the PPT, saved as pictures in Firestore: serviceSlides/{id}) */
+const IMGS = new Map();
+function getImg(id) {
+  if (!id) return Promise.resolve('');
+  if (IMGS.has(id)) return Promise.resolve(IMGS.get(id));
+  return fs.collection('serviceSlides').doc(id).get().then(d => { const v = d.exists ? d.data().data : ''; if (v) IMGS.set(id, v); return v; }).catch(() => '');
+}
+
 /* =================================== drawing a live state (projector, previews, livestream strip) =================================== */
 // live = {seq, theme, still, scale, textOff, info, kind:'logo'|'blank'|'song'|'verse'|'text'|'timer', title, text, ref, refKn, en, kn, langs, timerEnd, timerLabel, idx, total, strip}
 const BLANK_LIVE = { seq: 0, theme: 'church', still: false, scale: 1, textOff: false, info: true, kind: 'logo', langs: 'both', strip: true };
@@ -52,6 +60,8 @@ function innerHtml(L) {
     }
     case 'text': return `${L.title ? `<div class="ttl">${esc(L.title)}</div>` : ''}<div class="lyr">${esc(L.text)}</div>`;
     case 'timer': return `${L.timerLabel ? `<div class="clabel">${esc(L.timerLabel)}</div>` : ''}<div class="clock">${clockText(L)}</div>`;
+    case 'image': return '<img class="pimg" alt="">';
+    case 'photo': return `<img class="pimg" alt="" src="${esc(L.url)}">${L.caption ? `<div class="pcap">${esc(L.caption)}</div>` : ''}`;
     case 'logo': return `<div class="logo"><svg viewBox="0 0 640 512"><path d="${HANDS}"/></svg><div class="l1">Prarthana Bhavan</div><div class="l2">ಪ್ರಾರ್ಥನಾ ಭವನ</div></div>`;
     default: return '';
   }
@@ -72,12 +82,18 @@ function paint(st, L, opt = {}) {
   st.classList.toggle('pdark', th.dark); st.style.setProperty('--pfg', th.fg);
   st.classList.toggle('still', !!L.still);
   st.classList.toggle('text-off', !!L.textOff);
+  st.classList.toggle('img', L.kind === 'image' || L.kind === 'photo');
   const html = innerHtml(L), inner = $('.inner', st);
   const tag = L.info && L.kind === 'song' && L.title ? `${L.title} · ${L.idx + 1} / ${L.total}` : L.info && L.kind === 'verse' ? (L.langs === 'en' ? 'KJV' : L.langs === 'kn' ? 'IRV ಕನ್ನಡ' : 'KJV · IRV ಕನ್ನಡ') : '';
   $('.tag', st).textContent = tag;
-  const key = L.kind + '|' + html + '|' + L.scale + '|' + L.theme;
+  const key = L.kind + '|' + html + '|' + L.scale + '|' + L.theme + '|' + (L.img || '');
+  if (L.kind === 'photo') $('.tag', st).textContent = L.credit || '';
   if (st._key === key && L.kind !== 'timer') return;
-  const swap = () => { inner.innerHTML = html; fit(st, L); st._key = key; };
+  const swap = () => {
+    inner.innerHTML = html; st._key = key;
+    if (L.kind === 'image') { inner.style.fontSize = ''; getImg(L.img).then(src => { if (st._key === key) $('.pimg', st).src = src; }); getImg(L.nextImg); }
+    else if (L.kind !== 'photo') fit(st, L);
+  };
   if (opt.animate && st._key && L.kind !== 'timer' && st._key.split('|')[0] !== 'timer') { st.classList.add('fade'); setTimeout(() => { swap(); st.classList.remove('fade'); }, 180); }
   else swap();
 }
@@ -89,7 +105,7 @@ function runScreen() {
   let L = Object.assign({}, BLANK_LIVE, store.get('svc_live', {}));
   const apply = n => { if (!n || (n.seq || 0) < (L.seq || 0)) return; L = n; paint(st, L, { animate: true }); };
   paint(st, L);
-  if (bc) bc.onmessage = e => apply(e.data);
+  if (bc) bc.onmessage = e => { if (e.data && e.data.imgData) { IMGS.set(e.data.imgData.id, e.data.imgData.data); return; } apply(e.data); };
   LIVE.onSnapshot(s => s.exists && apply(s.data()), () => {});
   addEventListener('resize', () => { st._key = ''; paint(st, L); });
   setInterval(() => { if (L.kind === 'timer') $('.clock', st) && ($('.clock', st).textContent = clockText(L)); }, 250);
@@ -122,7 +138,7 @@ function runOverlay() {
       $('.sx', s).textContent = langs === 'kn' ? '' : L.en; $('.sk', s).textContent = langs === 'en' ? '' : L.kn;
     }
   };
-  if (bc) bc.onmessage = e => draw(e.data);
+  if (bc) bc.onmessage = e => !(e.data && e.data.imgData) && draw(e.data);
   LIVE.onSnapshot(x => x.exists && draw(x.data()), () => {});
 }
 
@@ -131,7 +147,7 @@ const C = {
   user: null, live: Object.assign({}, BLANK_LIVE, store.get('svc_live', {})),
   tab: store.get('svc_tab', 'songs'),
   songs: store.get('svc_songs', []), today: store.get('svc_today', []),
-  site: store.get('svc_site', {}),
+  site: store.get('svc_site', {}), ppt: store.get('svc_ppt', null),
   deck: null,          // {kind, title, slides:[live fragments], idx, key}
   bible: { en: null, kn: null, loading: null, book: null, chapter: null },
   lists: store.get('svc_lists', { prayer: [], announce: [] }),
@@ -157,6 +173,8 @@ function loadSongs() {
     const v = s.val(); C.songs = (Array.isArray(v) ? v : v ? Object.values(v) : []).filter(x => x && x.id && x.title);
     store.set('svc_songs', C.songs); if (C.tab === 'songs' || C.tab === 'history') renderMain();
   }, () => {});
+  songsDb.ref('songbook/config/geminiKey').on('value', s => { const v = s.val(); if (typeof v === 'string' && v) GEM.key = v; }, () => {});
+  songsDb.ref('songbook/config/geminiModel').on('value', s => { const v = s.val(); if (typeof v === 'string' && v) GEM.model = v; }, () => {});
   songsDb.ref('songbook/todaysSong').on('value', s => {
     const v = s.val() || {}; C.today = v.songIds || (v.songId ? [v.songId] : []);
     store.set('svc_today', C.today); if (C.tab === 'songs') renderMain();
@@ -225,6 +243,12 @@ function showRef(r) { if (!r) return; openChapter(r.b, r.c, r.chapterOnly ? 1 : 
 function goSlide(i) {
   const d = C.deck; if (!d || !d.slides.length) return;
   i = Math.max(0, Math.min(d.slides.length - 1, i)); d.idx = i;
+  const sl = d.slides[i];
+  if (sl.kind === 'image') {
+    const go = () => { if (bc) [sl.img, sl.nextImg].forEach(id => IMGS.has(id) && bc.postMessage({ imgData: { id, data: IMGS.get(id) } })); };
+    if (!IMGS.has(sl.img)) { getImg(sl.img).then(() => { go(); if (d.idx === i) send(Object.assign({ textOff: false }, sl, keep())); }); getImg(sl.nextImg); return markSlides(); }
+    go(); getImg(sl.nextImg);
+  }
   send(Object.assign({ textOff: false }, d.slides[i], keep()));
   markSlides();
 }
@@ -236,7 +260,7 @@ function markSlides() {
 }
 
 /* ---------- control screen ---------- */
-const NAV = [['songs', 'Songs', 'M9 18V5l12-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm12-2a3 3 0 11-6 0 3 3 0 016 0z'], ['bible', 'Bible', 'M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14zM4 19.5A2.5 2.5 0 006.5 22H20v-5'], ['prayer', 'Prayer points', 'M12 21s-7-4.35-7-10a4 4 0 017-2.65A4 4 0 0119 11c0 5.65-7 10-7 10z'], ['announce', 'Announcements', 'M3 11l15-5v12L3 13v-2zm4 2v5a2 2 0 004 0v-3'], ['timer', 'Timer', 'M12 8v5l3 2M9 2h6M12 22a8 8 0 100-16 8 8 0 000 16z'], ['history', 'Song history', 'M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2'], ['look', 'Look and settings', 'M12 3a9 9 0 000 18c1 0 1.5-.8 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.4 1.5-1.4H16a5 5 0 005-5c0-4.4-4-8-9-8zM6.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z']];
+const NAV = [['songs', 'Songs', 'M9 18V5l12-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm12-2a3 3 0 11-6 0 3 3 0 016 0z'], ['bible', 'Bible', 'M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14zM4 19.5A2.5 2.5 0 006.5 22H20v-5'], ['prayer', 'Prayer points', 'M12 21s-7-4.35-7-10a4 4 0 017-2.65A4 4 0 0119 11c0 5.65-7 10-7 10z'], ['announce', 'Announcements', 'M3 11l15-5v12L3 13v-2zm4 2v5a2 2 0 004 0v-3'], ['pics', 'Pictures', 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15.5 9.5a1.5 1.5 0 100-.01'], ['timer', 'Timer', 'M12 8v5l3 2M9 2h6M12 22a8 8 0 100-16 8 8 0 000 16z'], ['history', 'Song history', 'M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2'], ['look', 'Look and settings', 'M12 3a9 9 0 000 18c1 0 1.5-.8 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.4 1.5-1.4H16a5 5 0 005-5c0-4.4-4-8-9-8zM6.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z']];
 const ico = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 function runControl() {
   $('#root').innerHTML = `<div class="gate" id="gate"><div class="box"><svg width="54" height="44" viewBox="0 0 640 512" fill="#C9A227"><path d="${HANDS}"/></svg><h1>Service</h1><p>Songs, Bible verses, prayer points and announcements on the projector.</p>
@@ -257,7 +281,8 @@ function buildControl() {
       <div class="grow"></div>
       <div class="listen mini" id="listen"><div class="lt"><span class="dot"></span><span id="lsT">Listen for verses</span><button id="lsBtn">Start</button></div>
         <select id="lsLang"><option value="en-IN">Preacher speaks English</option><option value="kn-IN">Preacher speaks Kannada</option><option value="hi-IN">Preacher speaks Hindi</option></select>
-        <div class="heard" id="heard"></div><div class="chips" id="chips"></div></div>
+        <label class="picsw"><input type="checkbox" id="picOn"> Also find pictures for stories</label>
+        <div class="heard" id="heard"></div><div class="chips" id="chips"></div><div class="chips" id="picChips"></div></div>
       <div class="who"><span>${esc((C.user.displayName || C.user.email).split(' ')[0])}</span><button id="signout">Sign out</button></div></aside>
     <main class="main" id="main"></main>
     <aside class="right">
@@ -283,7 +308,7 @@ function buildControl() {
   $('#bScript').onclick = () => { C.script = !C.script; if (C.deck && C.deck.kind === 'song') openSong(C.deck.song, C.deck.idx); $('#bScript').classList.toggle('on', C.script); };
   $('#bOpen').onclick = openScreen;
   setupKeys(); setupListen();
-  loadSongs(); loadSite(); loadLists(); loadHistory();
+  loadSongs(); loadSite(); loadLists(); loadHistory(); loadPpt();
   if (bc) bc.onmessage = e => { if (e.data && e.data.hello === 'screen') { setScreen(true); bc.postMessage(C.live); } };
   setInterval(() => { if (C.live.kind === 'timer') { drawPreviews(false); const tb = $('#tclock'); if (tb) tb.textContent = clockText(C.live); } }, 500);
   addEventListener('resize', () => { C.pvLive._key = C.pvNext._key = ''; drawPreviews(false); });
@@ -314,7 +339,7 @@ function drawPreviews(animate) {
 function renderMain() {
   $$('.nav').forEach(b => b.classList.toggle('on', b.dataset.tab === C.tab));
   const m = $('#main'); if (!m) return;
-  ({ songs: viewSongs, bible: viewBible, prayer: () => viewList('prayer'), announce: viewAnnounce, timer: viewTimer, history: viewHistory, look: viewLook })[C.tab](m);
+  ({ songs: viewSongs, bible: viewBible, prayer: () => viewList('prayer'), announce: viewAnnounce, pics: viewPics, timer: viewTimer, history: viewHistory, look: viewLook })[C.tab](m);
   markSlides();
 }
 function slidesHtml(d) {
@@ -414,11 +439,71 @@ function viewAnnounce(m) {
   if (N.show && T(N.text) && (!N.until || N.until >= today)) slides.push({ kind: 'text', title: 'Notice', text: [T(N.text), N.text && N.text.kn && N.text.kn !== T(N.text) ? N.text.kn : ''].filter(Boolean).join('\n\n') });
   evs.forEach(e => { const kn = e.title && e.title.kn && e.title.kn !== T(e.title) ? e.title.kn : ''; slides.push({ kind: 'text', title: pretty(e.date) + (T(e.time) ? ' · ' + T(e.time) : ''), text: T(e.title) + (kn ? '\n' + kn : '') + (T(e.venue) ? '\n' + T(e.venue) : '') }); });
   slides.forEach((s, i) => { s.idx = i; s.total = slides.length; });
-  m.innerHTML = `<h2>Announcements</h2><div class="lbl">From the church calendar (next 5 weeks)</div>
+  const P = C.ppt, pslides = P && P.ids ? P.ids.map((id, i) => ({ kind: 'image', img: id, nextImg: P.ids[i + 1] || '', title: 'Announcements', idx: i, total: P.ids.length })) : [];
+  const updated = P && P.at ? new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(P.at)) : '';
+  m.innerHTML = `<h2>Announcements</h2>
+    <div class="lbl">Announcements PPT</div>
+    <div class="row"><label class="btn red" style="cursor:pointer">⬆ Upload this week's slides<input type="file" id="pptIn" accept=".pdf,application/pdf,image/*,.pptx,.ppt,.key" multiple hidden></label>
+      ${P && P.ids ? `<span class="note">${P.ids.length} slides · ${esc(P.name || '')} · updated ${esc(updated)}</span>` : ''}</div>
+    <div class="note" id="pptMsg" style="margin:6px 0 10px">Save the deck as a <b>PDF</b> first. PowerPoint: File, Save As, PDF. Google Slides: File, Download, PDF document. Slide pictures (JPG or PNG) work too.</div>
+    ${pslides.length ? `<div class="slides">${P.thumbs.map((t, i) => `<button class="sl" data-deck="ppt" data-slide="${i}" style="padding:0;min-height:0;background:#000"><img src="${t}" alt="" style="width:100%;display:block;aspect-ratio:16/9;object-fit:contain"><i style="background:#000a;padding:0 5px;border-radius:4px">${i + 1}</i></button>`).join('')}</div>` : ''}
+    <div class="lbl" style="margin-top:22px">From the church calendar (next 5 weeks)</div>
     ${slides.length ? `<div class="slides">${slides.map((s, i) => `<button class="sl v" data-deck="site" data-slide="${i}"><b style="color:#E3C27A">${esc(s.title)}</b>\n${esc(s.text)}<i>${i + 1}</i></button>`).join('')}</div>` : '<div class="empty">No events on the calendar for the next five weeks. Add them in prarthanabhavan.com/admin.</div>'}
     <div id="ownAnn" style="margin-top:22px"></div>`;
+  $('#pptIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadSlides(f); };
+  $$('[data-deck="ppt"]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== 'ppt') C.deck = { kind: 'image', key: 'ppt', title: 'Announcements', slides: pslides, idx: -1 }; goSlide(+el.dataset.slide); });
   $$('[data-deck="site"]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== 'site') C.deck = { kind: 'text', key: 'site', title: 'Announcements', slides, idx: -1 }; goSlide(+el.dataset.slide); });
   const own = $('#ownAnn'); own.innerHTML = '<div class="lbl">Your own announcements</div><div></div>'; viewList('announce', own.lastChild);
+}
+
+function loadPpt() { fs.collection('serviceSlides').doc('_deck').get().then(d => { if (d.exists) { C.ppt = d.data(); store.set('svc_ppt', C.ppt); if (C.tab === 'announce') renderMain(); } }).catch(() => {}); }
+let pdfLib = null;
+function loadPdfLib() {
+  return pdfLib || (pdfLib = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = '/vendor/pdf.min.js'; sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.js'; ok(window.pdfjsLib); }; sc.onerror = () => { pdfLib = null; no(new Error('pdf')); }; document.head.appendChild(sc); }));
+}
+function jpeg(canvas, maxChars) { let q = .85, d; do { d = canvas.toDataURL('image/jpeg', q); q -= .1; } while (d.length > maxChars && q > .3); return d; }
+function shrink(src, w) { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(src.height * w / src.width); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c; }
+// each slide becomes a 1920-wide picture (under Firestore's 1 MB per document) plus a small picture for the list
+async function uploadSlides(files) {
+  const msg = $('#pptMsg'), say = t => { if (msg) msg.innerHTML = t; };
+  if (files.some(f => /\.(pptx?|key)$/i.test(f.name))) { say('<b style="color:var(--red)">That is a PowerPoint file.</b> Please save it as a PDF first (PowerPoint: File, Save As, PDF. Google Slides: File, Download, PDF document), then upload the PDF.'); return; }
+  const canvases = [];
+  try {
+    for (const f of files) {
+      if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
+        say('Opening the PDF…'); const lib = await loadPdfLib();
+        const pdf = await lib.getDocument({ data: await f.arrayBuffer() }).promise;
+        for (let n = 1; n <= pdf.numPages; n++) {
+          say(`Preparing slide ${n} of ${pdf.numPages}…`);
+          const page = await pdf.getPage(n), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 1920 / v1.width });
+          const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise; canvases.push(c);
+        }
+      } else if (/^image\//.test(f.type)) {
+        const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(f); });
+        canvases.push(shrink(img, Math.min(1920, img.naturalWidth || img.width)));
+      }
+    }
+  } catch (e) { say('<b style="color:var(--red)">Could not read that file.</b> Please try saving the PDF again.'); return; }
+  if (!canvases.length) { say('No slides found in that file.'); return; }
+  if (canvases.length > 60) { say('That has more than 60 slides. Please upload up to 60.'); return; }
+  const stamp = 'd' + Date.now().toString(36), ids = [], thumbs = [];
+  try {
+    for (let i = 0; i < canvases.length; i++) {
+      say(`Saving slide ${i + 1} of ${canvases.length}…`);
+      const id = stamp + '_' + (i + 1), data = jpeg(canvases[i], 900000);
+      IMGS.set(id, data); ids.push(id); thumbs.push(jpeg(shrink(canvases[i], 240), 14000));
+      await fs.collection('serviceSlides').doc(id).set({ data, n: i + 1, at: Date.now() });
+    }
+    const old = C.ppt && C.ppt.ids || [];
+    C.ppt = { name: files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : files.length + ' pictures', at: Date.now(), ids, thumbs };
+    await fs.collection('serviceSlides').doc('_deck').set(C.ppt);
+    store.set('svc_ppt', C.ppt);
+    old.forEach(id => fs.collection('serviceSlides').doc(id).delete().catch(() => {}));
+    if (C.deck && C.deck.key === 'ppt') C.deck = null;
+    toast(ids.length + ' slides ready.'); renderMain();
+  } catch (e) { say('<b style="color:var(--red)">Could not save the slides.</b> Check the internet and try again.'); }
 }
 
 /* timer */
@@ -506,6 +591,7 @@ function setupListen() {
       let fin = '', interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) (e.results[i].isFinal ? (fin += e.results[i][0].transcript + ' ') : (interim += e.results[i][0].transcript));
       $('#heard').textContent = (fin || interim).trim().slice(-120);
+      if (fin) heardSpeech(fin);
       const text = (lastHeard + ' ' + fin).trim();
       if (fin && C.bible.en) {
         PBRef.findAll(text, maxVerse).forEach(r => {
@@ -523,10 +609,136 @@ function setupListen() {
   const stop = () => { want = false; try { rec && rec.stop(); } catch (x) {} set(false); };
   const set = on => { box.classList.toggle('on', on); box.classList.toggle('mini', !on); btn.textContent = on ? 'Stop' : 'Start'; $('#lsT').textContent = on ? 'Listening' : 'Listen for verses'; };
   btn.onclick = () => want ? stop() : start();
+  const po = $('#picOn'); po.checked = store.get('svc_picon', true); po.onchange = () => store.set('svc_picon', po.checked);
 }
 function drawChips() {
   $('#chips').innerHTML = C.heard.map((h, i) => `<button class="chip" data-h="${i}">${esc(h.lab)}<span>Show ▶</span></button>`).join('');
   $$('#chips [data-h]').forEach(b => b.onclick = () => { const h = C.heard[+b.dataset.h]; showRef(h.r); if (C.tab !== 'bible') { C.tab = 'bible'; renderMain(); } });
+}
+
+/* =================================== pictures for sermon stories ===================================
+   While listening, Gemini (the church key from the Songbook) picks out the people, places, events or scenes the preacher is describing.
+   Photos come from Wikipedia and Wikimedia Commons (free to use). For a general scene there is also "AI picture" (Gemini makes one). */
+const GEM = { key: '', model: '', imageModel: '' };
+C.pics = []; C.transcript = ''; C.picBusy = false; C.picLast = 0; C.picSince = 0;
+async function gemini(parts, json, model) {
+  if (!GEM.key) throw new Error('nokey');
+  const models = model ? [model] : [GEM.model, 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'].filter((m, i, a) => m && a.indexOf(m) === i);
+  let last;
+  for (const m of models) {
+    const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature: .2 } };
+    if (json) body.generationConfig.responseMimeType = 'application/json';
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': GEM.key }, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) return d;
+      last = new Error((d.error && d.error.message) || ('Gemini ' + r.status));
+    } catch (e) { last = e; }
+  }
+  throw last || new Error('gemini');
+}
+function heardSpeech(fin) {
+  C.transcript = (C.transcript + ' ' + fin).slice(-2500); C.picSince += fin.length;
+  if (!$('#picOn') || !$('#picOn').checked || !GEM.key || C.picBusy) return;
+  if (C.picSince < 140 || Date.now() - C.picLast < 20000) return;
+  findTopics();
+}
+async function findTopics() {
+  C.picBusy = true; C.picLast = Date.now(); C.picSince = 0;
+  const seen = C.pics.slice(0, 12).map(p => p.label).join('; ');
+  const prompt = `This is live speech-to-text from a church sermon in Belagavi, India. It may be in English, Kannada or Hindi and may have recognition mistakes.
+Find what the preacher is describing RIGHT NOW (focus on the last part) that a picture on the projector would help people see: a real person (athlete, scientist, missionary, leader), a place, a historic event, an animal or object, or a story scene (for example a farmer sowing in a field, a shepherd with sheep, a storm at sea).
+Do NOT include: Bible verse references, God, Jesus or the Holy Spirit in general, the church itself, or anything already listed here: ${seen || 'none'}.
+Reply with ONLY JSON: {"items":[{"label":"short English name, e.g. Albert Einstein","type":"person|place|event|thing|scene","wiki":"exact English Wikipedia article title, or empty for a general scene","search":"2 to 5 English words to search for a photo","prompt":"one sentence describing a respectful realistic picture of it, no text in the picture"}]}
+Give at most 2 items, and an empty list when nothing fits.
+
+Speech:
+${C.transcript.slice(-1400)}`;
+  try {
+    const d = await gemini([{ text: prompt }], true);
+    const txt = (((d.candidates || [])[0] || {}).content || {}).parts ? d.candidates[0].content.parts.map(p => p.text || '').join('') : '';
+    const j = JSON.parse(txt.replace(/^```json|```$/g, '').trim() || '{}');
+    for (const it of (j.items || []).slice(0, 2)) {
+      if (!it || !it.label || C.pics.some(p => p.label.toLowerCase() === String(it.label).toLowerCase())) continue;
+      const pic = { label: String(it.label).slice(0, 60), type: it.type || '', wiki: it.wiki || '', search: it.search || it.label, prompt: it.prompt || it.label, results: null, at: Date.now() };
+      C.pics.unshift(pic); C.pics = C.pics.slice(0, 20);
+      pic.results = await photosFor(pic.wiki, pic.search);
+      drawPicChips(); if (C.tab === 'pics') renderMain();
+    }
+  } catch (e) { if (String(e.message) === 'nokey') toast('Pictures need the Gemini key from the Songbook settings.'); }
+  C.picBusy = false;
+}
+// photos: the Wikipedia article picture first, then more from Wikimedia Commons
+async function photosFor(wiki, search) {
+  const out = [];
+  const add = (url, thumb, title, credit) => { if (url && !out.some(x => x.url === url) && !/\.svg/i.test(url)) out.push({ url, thumb: thumb || url, title, credit }); };
+  try {
+    let title = wiki;
+    if (!title && search) {
+      const r = await fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=1&format=json&origin=*&srsearch=' + encodeURIComponent(search)).then(r => r.json());
+      const hit = r.query && r.query.search && r.query.search[0]; if (hit && hit.title.toLowerCase().includes(search.toLowerCase().split(' ')[0])) title = hit.title;
+    }
+    if (title) {
+      const s = await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_'))).then(r => r.ok ? r.json() : null);
+      if (s && (s.originalimage || s.thumbnail)) add((s.originalimage || s.thumbnail).source, s.thumbnail && s.thumbnail.source, s.title, 'Photo: Wikipedia');
+    }
+  } catch (e) {}
+  try {
+    const q = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1600&gsrsearch=' + encodeURIComponent((search || wiki) + ' filetype:bitmap');
+    const r = await fetch(q).then(r => r.json());
+    Object.values((r.query && r.query.pages) || {}).sort((a, b) => (a.index || 0) - (b.index || 0)).forEach(p => {
+      const ii = p.imageinfo && p.imageinfo[0]; if (!ii) return;
+      const md = ii.extmetadata || {}, who = String((md.Artist && md.Artist.value) || '').replace(/<[^>]+>/g, '').trim().slice(0, 40), lic = (md.LicenseShortName && md.LicenseShortName.value) || '';
+      add(ii.thumburl || ii.url, ii.thumburl, p.title.replace(/^File:|\.[a-z]+$/gi, ''), ['Photo', who, lic].filter(Boolean).join(' · ').replace(/^Photo · /, 'Photo: '));
+    });
+  } catch (e) {}
+  return out.slice(0, 8);
+}
+function showPhoto(r, caption) { send(Object.assign({ kind: 'photo', textOff: false, url: r.url, caption: caption || '', credit: r.credit || '' }, keep())); C.deck = null; }
+// an AI picture for a general scene, made by Gemini and saved like the PPT slides so the projector can load it
+async function aiPicture(prompt, label, btn) {
+  if (!GEM.key) return toast('AI pictures need the Gemini key from the Songbook settings.');
+  if (btn) { btn.disabled = true; btn.textContent = 'Making the picture…'; }
+  try {
+    if (!GEM.imageModel) {
+      const l = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': GEM.key } }).then(r => r.json()).catch(() => ({}));
+      const names = (l.models || []).filter(m => /image/i.test(m.name) && /gemini/i.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''));
+      GEM.imageModel = names.sort((a, b) => (/preview/.test(a) - /preview/.test(b)) || b.localeCompare(a))[0] || 'gemini-2.5-flash-image';
+    }
+    const d = await gemini([{ text: 'Make one realistic, warm, respectful photograph-style picture for a church projector, wide 16:9, with no words or letters in it: ' + prompt }], false, GEM.imageModel);
+    const part = (((d.candidates || [])[0] || {}).content || {}).parts ? d.candidates[0].content.parts.find(p => p.inlineData || p.inline_data) : null;
+    const inl = part && (part.inlineData || part.inline_data); if (!inl) throw new Error('No picture came back.');
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = 'data:' + (inl.mimeType || inl.mime_type || 'image/png') + ';base64,' + inl.data; });
+    const data = jpeg(shrink(img, Math.min(1920, img.width)), 900000), id = 'ai_' + Date.now().toString(36);
+    IMGS.set(id, data); await fs.collection('serviceSlides').doc(id).set({ data, n: 0, at: Date.now(), label: label || '' });
+    const pic = C.pics.find(p => p.label === label) || { label: label || prompt.slice(0, 40), results: [] };
+    if (!C.pics.includes(pic)) C.pics.unshift(pic);
+    pic.ai = id; if (bc) bc.postMessage({ imgData: { id, data } });
+    send(Object.assign({ kind: 'image', textOff: false, img: id, nextImg: '' }, keep())); C.deck = null;
+    toast('AI picture is on the screen.'); if (C.tab === 'pics') renderMain();
+  } catch (e) { toast(/quota|billing|permission|not found|404|429/i.test(String(e.message)) ? 'This Gemini key cannot make pictures. It may need billing turned on in Google AI Studio.' : 'Could not make the picture. ' + String(e.message).slice(0, 80)); }
+  if (btn) { btn.disabled = false; btn.textContent = '✨ AI picture'; }
+}
+function drawPicChips() {
+  const el = $('#picChips'); if (!el) return;
+  el.innerHTML = C.pics.slice(0, 3).map((p, i) => `<button class="chip pchip" data-pic="${i}">${p.results && p.results[0] ? `<img src="${esc(p.results[0].thumb)}" alt="">` : ''}<b>${esc(p.label)}</b><span>Show ▶</span></button>`).join('');
+  $$('[data-pic]', el).forEach(b => b.onclick = () => { const p = C.pics[+b.dataset.pic]; if (p.results && p.results[0]) showPhoto(p.results[0], p.label); else { C.tab = 'pics'; renderMain(); } });
+}
+function viewPics(m) {
+  const res = C.picSearch;
+  const row = (p, list) => list && list.length ? `<div class="pgrid">${list.map((r, i) => `<button class="pcard" data-show="${esc(p)}|${i}"><img src="${esc(r.thumb)}" alt="" loading="lazy"><span>${esc(r.title || '')}</span></button>`).join('')}</div>` : '<div class="note">No photo found. Try other words, or make an AI picture.</div>';
+  m.innerHTML = `<h2>Pictures</h2><div class="note">While <b>Listen</b> is on (with "Also find pictures for stories" ticked), the app picks out people, places and story scenes from the sermon and finds photos here. Nothing goes on the projector until you tap a photo.</div>
+    <div class="row" style="margin-top:12px"><input class="search" id="picQ" style="flex:1" placeholder="Type a name or a scene: Albert Einstein, first Olympics, farmer in a field" value="${esc(C.picQ || '')}"><button class="btn red" id="picGo">Find</button></div>
+    ${res ? `<div class="lbl">Photos for "${esc(res.q)}"</div>${res.busy ? '<div class="note">Looking…</div>' : row('q', res.list)}<div style="margin-top:8px"><button class="btn" id="aiQ">✨ AI picture</button> <span class="note">Makes a new picture of "${esc(res.q)}" with Gemini, for stories without a real photo.</span></div>` : ''}
+    <div class="lbl">Heard in the sermon</div>
+    ${C.pics.length ? C.pics.map((p, k) => `<div class="pitem"><div class="row" style="justify-content:space-between"><b style="font-size:17px">${esc(p.label)}</b><span class="row">${p.ai ? `<button class="btn sm" data-ai-show="${esc(p.ai)}">Show AI picture</button>` : ''}<button class="btn sm" data-ai="${k}">✨ AI picture</button></span></div>${p.results ? row('h' + k, p.results) : '<div class="note">Finding photos…</div>'}</div>`).join('') : '<div class="empty">Nothing yet. Start Listen during the sermon, or type above.</div>'}
+    <div class="note" style="margin-top:16px">Photos come from Wikipedia and Wikimedia Commons, which are free to use; the photographer's name shows small in the corner of the screen. Pictures and AI pictures need the internet.</div>`;
+  const go = async () => { const q = $('#picQ').value.trim(); if (!q) return; C.picQ = q; C.picSearch = { q, busy: true, list: [] }; viewPics(m); const list = await photosFor('', q); if (C.picSearch && C.picSearch.q === q) { C.picSearch = { q, list }; if (C.tab === 'pics') viewPics(m); } };
+  $('#picGo').onclick = go; $('#picQ').onkeydown = e => { if (e.key === 'Enter') go(); };
+  $$('[data-show]', m).forEach(b => b.onclick = () => { const [p, i] = b.dataset.show.split('|'); const r = p === 'q' ? res.list[+i] : C.pics[+p.slice(1)].results[+i]; showPhoto(r, p === 'q' ? '' : C.pics[+p.slice(1)].label); });
+  const aq = $('#aiQ'); if (aq) aq.onclick = () => aiPicture(res.q, res.q, aq);
+  $$('[data-ai]', m).forEach(b => b.onclick = () => { const p = C.pics[+b.dataset.ai]; aiPicture(p.prompt || p.label, p.label, b); });
+  $$('[data-ai-show]', m).forEach(b => b.onclick = () => { const id = b.dataset.aiShow; if (bc && IMGS.has(id)) bc.postMessage({ imgData: { id, data: IMGS.get(id) } }); send(Object.assign({ kind: 'image', textOff: false, img: id, nextImg: '' }, keep())); });
 }
 
 /* =================================== start =================================== */

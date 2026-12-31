@@ -2,7 +2,7 @@
 
 Puts songs, Bible verses, prayer points, announcements and a timer on the projector, at **service.prarthanabhavan.com**.
 
-- **Control** (`/`): what you use on the laptop or phone. Only you can sign in: matthewperike@gmail.com or michaelperiker@gmail.com.
+- **Control** (`/`): what you use on the laptop or phone. Only these Google accounts can sign in: matthewperike@gmail.com, michaelperiker@gmail.com and prarthanabhavanbelgaum@gmail.com.
 - **Projector screen** (`/screen`): open it from the control screen with **Open projector screen**. Then move it to the projector and click once for full screen.
 - **Livestream strip** (`/overlay`): for the YouTube live. Add it in OBS as a Browser source, size 1920 x 1080.
 
@@ -42,8 +42,17 @@ The Bible is inside the app and works without internet:
    - Choose the language the preacher speaks.
    - It works in Chrome only, and best with a clear microphone near the speaker.
 7. **Prayer points** and **Announcements:** each line becomes one slide. Announcements also come straight from the church calendar on the homepage.
-8. **Timer:** choose the minutes, add words like "We begin in", then press Start.
-9. **Look and settings:**
+8. **Announcements PPT:** each week, save the announcements deck as a **PDF**, then upload it under Announcements with **Upload this week's slides**. Each page becomes a slide, shown full screen, and Next moves through them. A new upload replaces last week's slides.
+   - PowerPoint: File, Save As, PDF.
+   - Google Slides: File, Download, PDF document.
+   - Slide pictures (JPG or PNG) work too.
+9. **Pictures:** tick "Also find pictures for stories" in the Listen box. When the preacher talks about someone like Albert Einstein, a place, a historic event or a story scene (a farmer in a field), the app finds photos and shows them on the laptop. Tap one to put it on the projector.
+   - Photos come from Wikipedia and Wikimedia Commons. They're free to use, and the photographer's name shows small in the corner.
+   - **✨ AI picture** makes a new picture with Gemini, for stories with no real photo.
+   - You can also type a name or a scene yourself under Pictures.
+   - It uses the church Gemini key saved in the Songbook, and it needs the internet.
+10. **Timer:** choose the minutes, add words like "We begin in", then press Start.
+11. **Look and settings:**
    - the 9 backgrounds (the Songbook themes plus Church),
    - the moving background on or off,
    - text size,
