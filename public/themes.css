@@ -1,0 +1,71 @@
+/* Projector backgrounds: the same themes as the Prarthana Bhavan Songbook presenter, plus "Church" (maroon and gold). */
+.stage{position:fixed;inset:0;overflow:hidden;--pfg:#1A1A1A}
+.bg s,.bg b{display:none;position:absolute;pointer-events:none;}
+.bg{position:absolute;inset:0;overflow:hidden;z-index:0;pointer-events:none;background:linear-gradient(135deg,#FFFDF8 0%,#FBF3E4 100%);}
+.bg i{position:absolute;border-radius:50%;will-change:transform;}
+.bg i:nth-child(1){width:70vmax;height:70vmax;left:-22vmax;top:-30vmax;background:radial-gradient(circle,rgba(238,201,128,0.55) 0%,rgba(238,201,128,0) 68%);animation:pbA 28s ease-in-out infinite alternate;}
+.bg i:nth-child(2){width:64vmax;height:64vmax;right:-24vmax;top:6vmax;background:radial-gradient(circle,rgba(236,170,182,0.42) 0%,rgba(236,170,182,0) 68%);animation:pbB 34s ease-in-out infinite alternate;}
+.bg i:nth-child(3){width:60vmax;height:60vmax;left:8vmax;bottom:-34vmax;background:radial-gradient(circle,rgba(248,214,170,0.5) 0%,rgba(248,214,170,0) 68%);animation:pbC 31s ease-in-out infinite alternate;}
+@keyframes pbA{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(22vmax,14vmax,0) scale(1.18)}}
+@keyframes pbB{from{transform:translate3d(0,0,0) scale(1.1)}to{transform:translate3d(-20vmax,10vmax,0) scale(0.92)}}
+@keyframes pbC{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(16vmax,-14vmax,0) scale(1.15)}}
+.stage.plain .bg i{display:none;}
+.stage.plain .bg b,.stage.plain .bg s{display:none !important;}
+
+/* Sunrise */
+.stage.theme-sunrise .bg{background:linear-gradient(180deg,#FFF6E8 0%,#FFE0BF 55%,#FFC9A8 100%);}
+.stage.theme-sunrise .bg i:nth-child(1){background:radial-gradient(circle,rgba(255,170,90,.6) 0%,rgba(255,170,90,0) 68%);}
+.stage.theme-sunrise .bg i:nth-child(2){background:radial-gradient(circle,rgba(255,120,120,.42) 0%,rgba(255,120,120,0) 68%);}
+.stage.theme-sunrise .bg i:nth-child(3){background:radial-gradient(circle,rgba(255,214,120,.65) 0%,rgba(255,214,120,0) 68%);}
+.stage.theme-sunrise .content{color:#4A2410;text-shadow:0 0 22px rgba(255,255,255,.7);}
+/* Ocean */
+.stage.theme-ocean .bg{background:linear-gradient(180deg,#EAF8FD 0%,#C4E8F5 55%,#8FCDE6 100%);}
+.stage.theme-ocean .bg i:nth-child(1){background:radial-gradient(circle,rgba(120,200,235,.55) 0%,rgba(120,200,235,0) 68%);}
+.stage.theme-ocean .bg i:nth-child(2){background:radial-gradient(circle,rgba(90,170,220,.4) 0%,rgba(90,170,220,0) 68%);}
+.stage.theme-ocean .bg i:nth-child(3){background:radial-gradient(circle,rgba(150,225,235,.5) 0%,rgba(150,225,235,0) 68%);}
+.stage.theme-ocean .bg s{display:block;width:180vmax;height:180vmax;left:50%;margin-left:-90vmax;border-radius:43%;animation:pWave 26s linear infinite;}
+.stage.theme-ocean .bg s:nth-of-type(1){top:70vh;background:rgba(255,255,255,.30);}
+.stage.theme-ocean .bg s:nth-of-type(2){top:76vh;background:rgba(70,150,210,.22);animation-duration:34s;animation-direction:reverse;}
+.stage.theme-ocean .bg s:nth-of-type(3){top:82vh;background:rgba(255,255,255,.22);animation-duration:42s;}
+.stage.theme-ocean .content{color:#0B3550;text-shadow:0 0 20px rgba(255,255,255,.7);}
+@keyframes pWave{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+/* Forest */
+.stage.theme-forest .bg{background:linear-gradient(180deg,#F4FAEC 0%,#DDEFCB 60%,#C3E0AB 100%);}
+.stage.theme-forest .bg i:nth-child(1){background:radial-gradient(circle,rgba(150,205,110,.5) 0%,rgba(150,205,110,0) 68%);}
+.stage.theme-forest .bg i:nth-child(2){background:radial-gradient(circle,rgba(210,230,120,.45) 0%,rgba(210,230,120,0) 68%);}
+.stage.theme-forest .bg i:nth-child(3){background:radial-gradient(circle,rgba(110,180,130,.4) 0%,rgba(110,180,130,0) 68%);}
+.stage.theme-forest .bg b{display:block;width:7px;height:7px;border-radius:50%;background:rgba(255,236,130,.95);box-shadow:0 0 12px 5px rgba(255,236,130,.7);left:calc(var(--x)*1%);top:calc(var(--y)*1%);animation:pFloat 9s ease-in-out infinite;}
+.stage.theme-forest .content{color:#1F3A1F;text-shadow:0 0 20px rgba(255,255,255,.7);}
+@keyframes pFloat{0%,100%{transform:translate(0,0);opacity:.15}30%{opacity:1}50%{transform:translate(26px,-34px);opacity:.9}75%{opacity:.4}}
+/* Royal Night */
+.stage.theme-night .bg{background:linear-gradient(160deg,#0A0E2E 0%,#1A1450 55%,#2D1B63 100%);}
+.stage.theme-night .bg i:nth-child(1){background:radial-gradient(circle,rgba(110,90,230,.45) 0%,rgba(110,90,230,0) 68%);}
+.stage.theme-night .bg i:nth-child(2){background:radial-gradient(circle,rgba(200,120,230,.30) 0%,rgba(200,120,230,0) 68%);}
+.stage.theme-night .bg i:nth-child(3){background:radial-gradient(circle,rgba(70,120,230,.32) 0%,rgba(70,120,230,0) 68%);}
+.stage.theme-night .bg b{display:block;width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 8px 2px rgba(255,255,255,.8);left:calc(var(--x)*1%);top:calc(var(--y)*1%);animation:pTwinkle 4s ease-in-out infinite;}
+.stage.theme-night .bg b:nth-child(3n){width:4px;height:4px;background:#FFE7A8;box-shadow:0 0 10px 3px rgba(255,231,168,.8);}
+@keyframes pTwinkle{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:1;transform:scale(1.25)}}
+/* Ember */
+.stage.theme-ember .bg{background:linear-gradient(0deg,#4A0F14 0%,#2A0A10 70%,#1A060C 100%);}
+.stage.theme-ember .bg i:nth-child(1){background:radial-gradient(circle,rgba(255,110,40,.42) 0%,rgba(255,110,40,0) 68%);}
+.stage.theme-ember .bg i:nth-child(2){background:radial-gradient(circle,rgba(220,50,50,.35) 0%,rgba(220,50,50,0) 68%);}
+.stage.theme-ember .bg i:nth-child(3){background:radial-gradient(circle,rgba(255,170,60,.35) 0%,rgba(255,170,60,0) 68%);}
+.stage.theme-ember .bg b{display:block;width:5px;height:5px;border-radius:50%;background:#FFB347;box-shadow:0 0 10px 3px rgba(255,140,40,.8);left:calc(var(--x)*1%);bottom:-4vh;animation:pRise 9s linear infinite;}
+@keyframes pRise{0%{transform:translate(0,0) scale(1);opacity:0}10%{opacity:1}100%{transform:translate(var(--dx,20px),-108vh) scale(.3);opacity:0}}
+/* Plain light / dark */
+.stage.theme-light .bg{background:#FFFFFF;}
+.stage.theme-light .bg i{display:none;}
+.stage.theme-light .content{text-shadow:none;}
+.stage.theme-dark .bg{background:#0B0B0F;}
+.stage.theme-dark .bg i{display:none;}
+
+.stage.pdark .content{color:#FFF6EA;text-shadow:0 0 18px rgba(0,0,0,.55);}
+@media (prefers-reduced-motion:reduce){.bg b,.bg s{animation:none !important;}}
+/* Church: maroon and gold (the service app's own theme) */
+.stage.theme-church .bg{background:radial-gradient(120% 90% at 50% 15%,#5E131C 0%,#2A080C 60%,#160406 100%);}
+.stage.theme-church .bg i:nth-child(1){background:radial-gradient(circle,rgba(227,179,65,.22) 0%,rgba(227,179,65,0) 68%);}
+.stage.theme-church .bg i:nth-child(2){background:radial-gradient(circle,rgba(180,40,60,.30) 0%,rgba(180,40,60,0) 68%);}
+.stage.theme-church .bg i:nth-child(3){background:radial-gradient(circle,rgba(255,200,120,.16) 0%,rgba(255,200,120,0) 68%);}
+.stage.theme-church .bg b{display:block;width:4px;height:4px;border-radius:50%;background:#F3D27A;box-shadow:0 0 10px 3px rgba(243,210,122,.55);left:calc(var(--x)*1%);top:calc(var(--y)*1%);animation:pTwinkle 5s ease-in-out infinite;}
+.stage.still .bg i,.stage.still .bg b,.stage.still .bg s{animation:none!important}
+.stage.still .bg b,.stage.still .bg s{display:none!important}
