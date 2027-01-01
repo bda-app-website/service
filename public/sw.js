@@ -1,5 +1,5 @@
 /* Keeps the service app working when the church internet drops: the app and both Bibles are saved on the device. */
-const CACHE = 'svc-v1';
+const CACHE = 'svc-v2';
 const SHELL = ['/', '/index.html', '/app.js', '/refs.js', '/themes.css', '/manifest.webmanifest', '/icons/icon-192.png'];
 const BIBLE = ['/bible/en-kjv.json', '/bible/kn-irv.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

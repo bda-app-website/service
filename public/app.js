@@ -71,8 +71,15 @@ function fit(st, L) {
   const inner = $('.inner', st), box = $('.content', st);
   const W = box.clientWidth * .86, H = box.clientHeight * .82;
   if (!W || !H) return;
+  inner.style.maxWidth = W + 'px';   // the text wraps inside the same width it is checked against
   const max = Math.min(H / (L.kind === 'logo' ? 4 : L.kind === 'timer' ? 4.6 : 2.2), W / 6) * (L.scale || 1);
   let lo = 8, hi = Math.max(12, max);
+  if (L.fs) {   // one steady text size for the whole song, chapter or list
+    const base = L.fs * Math.min(box.clientHeight, box.clientWidth * 9 / 16) * (L.scale || 1);
+    inner.style.fontSize = base + 'px';
+    if (inner.scrollHeight <= H && inner.scrollWidth <= W + 1) return;
+    hi = base;   // this slide is longer than the rest: make only this one smaller
+  }
   for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; inner.style.fontSize = mid + 'px'; if (inner.scrollHeight <= H && inner.scrollWidth <= W + 1) lo = mid; else hi = mid; }
   inner.style.fontSize = Math.floor(lo) + 'px';
 }
@@ -86,7 +93,7 @@ function paint(st, L, opt = {}) {
   const html = innerHtml(L), inner = $('.inner', st);
   const tag = L.info && L.kind === 'song' && L.title ? `${L.title} · ${L.idx + 1} / ${L.total}` : L.info && L.kind === 'verse' ? (L.langs === 'en' ? 'KJV' : L.langs === 'kn' ? 'IRV ಕನ್ನಡ' : 'KJV · IRV ಕನ್ನಡ') : '';
   $('.tag', st).textContent = tag;
-  const key = L.kind + '|' + html + '|' + L.scale + '|' + L.theme + '|' + (L.img || '');
+  const key = L.kind + '|' + html + '|' + L.scale + '|' + L.theme + '|' + (L.img || '') + '|' + (L.fs || 0);
   if (L.kind === 'photo') $('.tag', st).textContent = L.credit || '';
   if (st._key === key && L.kind !== 'timer') return;
   const swap = () => {
@@ -147,7 +154,7 @@ const C = {
   user: null, live: Object.assign({}, BLANK_LIVE, store.get('svc_live', {})),
   tab: store.get('svc_tab', 'songs'),
   songs: store.get('svc_songs', []), today: store.get('svc_today', []),
-  site: store.get('svc_site', {}), ppt: store.get('svc_ppt', null),
+  site: store.get('svc_site', {}), ppt: store.get('svc_ppt', null), photos: store.get('svc_photos', []),
   deck: null,          // {kind, title, slides:[live fragments], idx, key}
   bible: { en: null, kn: null, loading: null, book: null, chapter: null },
   lists: store.get('svc_lists', { prayer: [], announce: [] }),
@@ -201,7 +208,7 @@ function songPages(text) {   // the Songbook's own way of cutting a song into sl
 function openSong(s, startIdx = 0) {
   const alt = songAlt(s), text = C.script && alt ? alt : s.lyrics;
   const pages = songPages(text);
-  C.deck = { kind: 'song', key: 'song:' + s.id, song: s, title: s.title, slides: pages.map((p, i) => ({ kind: 'song', title: s.title, text: p, idx: i, total: pages.length })), idx: -1 };
+  C.deck = { kind: 'song', key: 'song:' + s.id, song: s, title: s.title, slides: steady(pages.map((p, i) => ({ kind: 'song', title: s.title, text: p, idx: i, total: pages.length }))), idx: -1 };
   goSlide(startIdx);
   if (!C.sung.has(s.id)) { C.sung.add(s.id); store.set('svc_sung_' + istDay(), [...C.sung]); const h = { songId: s.id, title: s.title, num: s.fixedNumber || null, language: s.language || '', day: istDay(), at: Date.now() }; C.history.unshift(h); fs.collection('serviceHistory').add(h).catch(() => {}); }
 }
@@ -233,11 +240,32 @@ function openChapter(b, c, v = 1, v2 = null) {
     if (en.length < 520) slides.splice(v - 1, v2 - v + 1, { kind: 'verse', ref: `${bookEn(b)} ${c}:${v}-${v2}`, refKn: `${bookKn(b)} ${c}:${v}-${v2}`, en, kn, b, c, v, v2 });
   }
   C.bible.book = b; C.bible.chapter = c;
+  steady(slides);
   C.deck = { kind: 'verse', key: `bible:${b}:${c}`, title: `${bookEn(b)} ${c}`, slides, idx: -1 };
   goSlide(slides.findIndex(x => x.v === v));
   if (C.tab === 'bible') renderMain();
 }
 function showRef(r) { if (!r) return; openChapter(r.b, r.c, r.chapterOnly ? 1 : r.v, r.v2); }
+
+/* ---------- one steady text size per deck ---------- */
+let meas = null;
+function deckRatio(slides) {
+  if (!slides.length) return 0;
+  if (!meas) { const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-20000px;top:0;width:1280px;height:720px;visibility:hidden;pointer-events:none'; document.body.appendChild(host); meas = makeStage(host); meas.style.position = 'absolute'; }
+  const sizes = [];
+  meas.classList.toggle('nowrap', slides[0].kind === 'song');   // songs: a size where each line stays on one line
+  for (const sl of slides) {
+    const L = Object.assign({}, C.live, sl, { scale: 1, fs: 0 });
+    $('.inner', meas).innerHTML = innerHtml(L); fit(meas, L);
+    const px = parseFloat($('.inner', meas).style.fontSize) || 0; if (px) sizes.push(px);
+  }
+  if (!sizes.length) return 0;
+  sizes.sort((a, b) => a - b);
+  // the size the longest slides need, but never smaller than about 40 px on a 720 px screen: a very long verse shrinks on its own instead of shrinking everything
+  if (slides[0].kind === 'verse' && sizes.length > 3) return Math.max(sizes[Math.floor(sizes.length * .15)], 720 * .04) / 720;
+  return Math.max(sizes[0], 720 * .05) / 720;
+}
+function steady(slides) { const r = deckRatio(slides); slides.forEach(x => x.fs = r); return slides; }
 
 /* ---------- moving through slides ---------- */
 function goSlide(i) {
@@ -260,7 +288,7 @@ function markSlides() {
 }
 
 /* ---------- control screen ---------- */
-const NAV = [['songs', 'Songs', 'M9 18V5l12-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm12-2a3 3 0 11-6 0 3 3 0 016 0z'], ['bible', 'Bible', 'M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14zM4 19.5A2.5 2.5 0 006.5 22H20v-5'], ['prayer', 'Prayer points', 'M12 21s-7-4.35-7-10a4 4 0 017-2.65A4 4 0 0119 11c0 5.65-7 10-7 10z'], ['announce', 'Announcements', 'M3 11l15-5v12L3 13v-2zm4 2v5a2 2 0 004 0v-3'], ['pics', 'Pictures', 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15.5 9.5a1.5 1.5 0 100-.01'], ['timer', 'Timer', 'M12 8v5l3 2M9 2h6M12 22a8 8 0 100-16 8 8 0 000 16z'], ['history', 'Song history', 'M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2'], ['look', 'Look and settings', 'M12 3a9 9 0 000 18c1 0 1.5-.8 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.4 1.5-1.4H16a5 5 0 005-5c0-4.4-4-8-9-8zM6.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z']];
+const NAV = [['songs', 'Songs', 'M9 18V5l12-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm12-2a3 3 0 11-6 0 3 3 0 016 0z'], ['bible', 'Bible', 'M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14zM4 19.5A2.5 2.5 0 006.5 22H20v-5'], ['prayer', 'Prayer points', 'M12 21s-7-4.35-7-10a4 4 0 017-2.65A4 4 0 0119 11c0 5.65-7 10-7 10z'], ['slides', 'PPT and photos', 'M3 4h18v12H3zM8 20h8M12 16v4M7 12l3-3 2 2 3-3 2 2'], ['announce', 'Announcements', 'M3 11l15-5v12L3 13v-2zm4 2v5a2 2 0 004 0v-3'], ['pics', 'Sermon pictures', 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15.5 9.5a1.5 1.5 0 100-.01'], ['timer', 'Timer', 'M12 8v5l3 2M9 2h6M12 22a8 8 0 100-16 8 8 0 000 16z'], ['history', 'Song history', 'M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2'], ['look', 'Settings', 'M12 3a9 9 0 000 18c1 0 1.5-.8 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.4 1.5-1.4H16a5 5 0 005-5c0-4.4-4-8-9-8zM6.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z']];
 const ico = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 function runControl() {
   $('#root').innerHTML = `<div class="gate" id="gate"><div class="box"><svg width="54" height="44" viewBox="0 0 640 512" fill="#C9A227"><path d="${HANDS}"/></svg><h1>Service</h1><p>Songs, Bible verses, prayer points and announcements on the projector.</p>
@@ -341,7 +369,8 @@ function buildControl() {
     </aside></div>
     <div class="mbar"><button class="btn" id="mBack">◀</button><button class="btn" id="mBlank">Blank</button><button class="btn" id="mLogo">Logo</button><button class="btn red" id="mNext">Next ▶</button></div>`;
   C.pvLive = makeStage($('#pvLive')); C.pvNext = makeStage($('#pvNext'));
-  $$('.nav').forEach(b => b.onclick = () => { C.tab = b.dataset.tab; store.set('svc_tab', C.tab); renderMain(); });
+  $$('.nav').forEach(b => b.onclick = () => { C.tab = b.dataset.tab; store.set('svc_tab', C.tab); renderMain(); if (innerWidth <= 900) $('#main').scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  if (!NAV.some(n => n[0] === C.tab)) C.tab = 'songs';
   $('#signout').onclick = () => firebase.auth().signOut().then(() => location.reload());
   $('#bNext').onclick = $('#mNext').onclick = next; $('#bBack').onclick = $('#mBack').onclick = back;
   $('#bLogo').onclick = $('#mLogo').onclick = () => send(Object.assign({ kind: 'logo', textOff: false }, keep()));
@@ -352,7 +381,7 @@ function buildControl() {
   $('#bScript').onclick = () => { C.script = !C.script; if (C.deck && C.deck.kind === 'song') openSong(C.deck.song, C.deck.idx); $('#bScript').classList.toggle('on', C.script); };
   $('#bOpen').onclick = openScreen;
   setupKeys(); setupListen();
-  loadSongs(); loadSite(); loadLists(); loadHistory(); loadPpt();
+  loadSongs(); loadSite(); loadLists(); loadHistory(); loadPpt(); loadPhotos();
   if (bc) bc.onmessage = e => { if (e.data && e.data.hello === 'screen') { setScreen(true); bc.postMessage(C.live); } };
   setInterval(() => { if (C.live.kind === 'timer') { drawPreviews(false); const tb = $('#tclock'); if (tb) tb.textContent = clockText(C.live); } }, 500);
   addEventListener('resize', () => { C.pvLive._key = C.pvNext._key = ''; drawPreviews(false); });
@@ -383,7 +412,7 @@ function drawPreviews(animate) {
 function renderMain() {
   $$('.nav').forEach(b => b.classList.toggle('on', b.dataset.tab === C.tab));
   const m = $('#main'); if (!m) return;
-  ({ songs: viewSongs, bible: viewBible, prayer: () => viewList('prayer'), announce: viewAnnounce, pics: viewPics, timer: viewTimer, history: viewHistory, look: viewLook })[C.tab](m);
+  ({ songs: viewSongs, bible: viewBible, prayer: () => viewList('prayer'), slides: viewSlides, announce: viewAnnounce, pics: viewPics, timer: viewTimer, history: viewHistory, look: viewLook })[C.tab](m);
   markSlides();
 }
 function slidesHtml(d) {
@@ -432,7 +461,7 @@ function viewBible(m) {
     <div class="row" style="margin-top:10px"><span class="note">Show on screen:</span>${[['both', 'English + ಕನ್ನಡ'], ['en', 'English only'], ['kn', 'ಕನ್ನಡ only']].map(([k, n]) => `<button class="pill${C.live.langs === k ? ' on' : ''}" data-langs="${k}">${n}</button>`).join('')}</div>${body}`;
   const q = $('#refQ');
   q.onkeydown = e => { if (e.key === 'Enter') { const r = PBRef.findAll(q.value, maxVerse)[0]; if (r) { showRef(r); q.value = ''; } else toast('Could not find that verse. Try like: john 3 16'); } };
-  $$('[data-langs]', m).forEach(x => x.onclick = () => { send({ langs: x.dataset.langs }); if (C.deck && C.deck.kind === 'verse') C.deck.slides.forEach(s => s.langs = x.dataset.langs); viewBible(m); });
+  $$('[data-langs]', m).forEach(x => x.onclick = () => { C.live.langs = x.dataset.langs; if (C.deck && C.deck.kind === 'verse') { steady(C.deck.slides); goSlide(C.deck.idx); } else send({ langs: x.dataset.langs }); viewBible(m); });
   $$('[data-book]', m).forEach(x => x.onclick = () => { C.bible.book = +x.dataset.book; C.bible.chapter = null; if (C.bible.en.books[C.bible.book].ch.length === 1) C.bible.chapter = 1; viewBible(m); });
   $$('[data-ch]', m).forEach(x => x.onclick = () => { C.bible.chapter = +x.dataset.ch; viewBible(m); });
   const ba = $('#bkAll'); if (ba) ba.onclick = () => { C.bible.book = C.bible.chapter = null; viewBible(m); };
@@ -463,7 +492,7 @@ function viewList(kind, host) {
   if (L) {
     $('#lSave', m).onclick = () => { L.name = $('#lName', m).value.trim() || L.name; L.items = $('#lItems', m).value.split('\n').map(x => x.trim()).filter(Boolean); saveLists(); toast('Saved.'); if (C.deck && C.deck.key === deckKey) C.deck = null; renderMain(); };
     $('#lDel', m).onclick = () => { if (!confirm('Delete the list "' + L.name + '"?')) return; C.lists[kind] = lists.filter(x => x !== L); C['sel_' + kind] = null; saveLists(); renderMain(); };
-    $$('[data-slide]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== deckKey) C.deck = { kind: 'text', key: deckKey, title: L.name, slides, idx: -1 }; goSlide(+el.dataset.slide); });
+    $$('[data-slide]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== deckKey) C.deck = { kind: 'text', key: deckKey, title: L.name, slides: steady(slides), idx: -1 }; goSlide(+el.dataset.slide); });
   }
 }
 function loadLists() { fs.collection('serviceData').doc('lists').get().then(s => { if (s.exists) { C.lists = Object.assign({ prayer: [], announce: [] }, s.data()); store.set('svc_lists', C.lists); if (C.tab === 'prayer' || C.tab === 'announce') renderMain(); } }).catch(() => {}); }
@@ -474,6 +503,20 @@ function loadSite() {
   fetch('https://firestore.googleapis.com/v1/projects/' + FB.projectId + '/databases/(default)/documents/site/main?key=' + FB.apiKey + '&mask.fieldPaths=json')
     .then(r => r.json()).then(j => { const raw = j && j.fields && j.fields.json && j.fields.json.stringValue; if (raw) { C.site = JSON.parse(raw); store.set('svc_site', C.site); if (C.tab === 'announce') renderMain(); } }).catch(() => {});
 }
+function viewSlides(m) {
+  const P = C.ppt, pslides = P && P.ids ? P.ids.map((id, i) => ({ kind: 'image', img: id, nextImg: P.ids[i + 1] || '', title: 'Announcements', idx: i, total: P.ids.length })) : [];
+  const updated = P && P.at ? new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(P.at)) : '';
+  m.innerHTML = `<h2>PPT and photos</h2>
+    <div class="lbl">Announcements PPT (as a PDF)</div>
+    <div class="row"><label class="btn red" style="cursor:pointer">⬆ Upload this week's slides<input type="file" id="pptIn" accept=".pdf,application/pdf,image/*,.pptx,.ppt,.key" multiple hidden></label>
+      ${P && P.ids ? `<span class="note">${P.ids.length} slides · ${esc(P.name || '')} · updated ${esc(updated)}</span>` : ''}</div>
+    <div class="note" id="pptMsg" style="margin:6px 0 10px">Save the deck as a <b>PDF</b> first. PowerPoint: File, Save As, PDF. Google Slides: File, Download, PDF document. Slide pictures (JPG or PNG) work too.</div>
+    ${pslides.length ? `<div class="slides">${P.thumbs.map((t, i) => `<button class="sl" data-deck="ppt" data-slide="${i}" style="padding:0;min-height:0;background:#000"><img src="${t}" alt="" style="width:100%;display:block;aspect-ratio:16/9;object-fit:contain"><i style="background:#000a;padding:0 5px;border-radius:4px">${i + 1}</i></button>`).join('')}</div>` : ''}
+    <div style="margin-top:26px">${photosHtml()}</div>`;
+  $('#pptIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadSlides(f); };
+  $$('[data-deck="ppt"]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== 'ppt') C.deck = { kind: 'image', key: 'ppt', title: 'Announcements', slides: pslides, idx: -1 }; goSlide(+el.dataset.slide); });
+  bindPhotos(m);
+}
 function viewAnnounce(m) {
   const today = istDay(), until = istDay(new Date(Date.now() + 35 * 864e5));
   const pretty = k => new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(k + 'T00:00:00Z'));
@@ -483,20 +526,13 @@ function viewAnnounce(m) {
   if (N.show && T(N.text) && (!N.until || N.until >= today)) slides.push({ kind: 'text', title: 'Notice', text: [T(N.text), N.text && N.text.kn && N.text.kn !== T(N.text) ? N.text.kn : ''].filter(Boolean).join('\n\n') });
   evs.forEach(e => { const kn = e.title && e.title.kn && e.title.kn !== T(e.title) ? e.title.kn : ''; slides.push({ kind: 'text', title: pretty(e.date) + (T(e.time) ? ' · ' + T(e.time) : ''), text: T(e.title) + (kn ? '\n' + kn : '') + (T(e.venue) ? '\n' + T(e.venue) : '') }); });
   slides.forEach((s, i) => { s.idx = i; s.total = slides.length; });
-  const P = C.ppt, pslides = P && P.ids ? P.ids.map((id, i) => ({ kind: 'image', img: id, nextImg: P.ids[i + 1] || '', title: 'Announcements', idx: i, total: P.ids.length })) : [];
-  const updated = P && P.at ? new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(P.at)) : '';
   m.innerHTML = `<h2>Announcements</h2>
-    <div class="lbl">Announcements PPT</div>
-    <div class="row"><label class="btn red" style="cursor:pointer">⬆ Upload this week's slides<input type="file" id="pptIn" accept=".pdf,application/pdf,image/*,.pptx,.ppt,.key" multiple hidden></label>
-      ${P && P.ids ? `<span class="note">${P.ids.length} slides · ${esc(P.name || '')} · updated ${esc(updated)}</span>` : ''}</div>
-    <div class="note" id="pptMsg" style="margin:6px 0 10px">Save the deck as a <b>PDF</b> first. PowerPoint: File, Save As, PDF. Google Slides: File, Download, PDF document. Slide pictures (JPG or PNG) work too.</div>
-    ${pslides.length ? `<div class="slides">${P.thumbs.map((t, i) => `<button class="sl" data-deck="ppt" data-slide="${i}" style="padding:0;min-height:0;background:#000"><img src="${t}" alt="" style="width:100%;display:block;aspect-ratio:16/9;object-fit:contain"><i style="background:#000a;padding:0 5px;border-radius:4px">${i + 1}</i></button>`).join('')}</div>` : ''}
+    <div class="note" style="margin-bottom:6px">The weekly announcements PPT is under <button class="linkb" id="toSlides" style="margin:0">PPT and photos</button>.</div>
     <div class="lbl" style="margin-top:22px">From the church calendar (next 5 weeks)</div>
     ${slides.length ? `<div class="slides">${slides.map((s, i) => `<button class="sl v" data-deck="site" data-slide="${i}"><b style="color:#E3C27A">${esc(s.title)}</b>\n${esc(s.text)}<i>${i + 1}</i></button>`).join('')}</div>` : '<div class="empty">No events on the calendar for the next five weeks. Add them in prarthanabhavan.com/admin.</div>'}
     <div id="ownAnn" style="margin-top:22px"></div>`;
-  $('#pptIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadSlides(f); };
-  $$('[data-deck="ppt"]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== 'ppt') C.deck = { kind: 'image', key: 'ppt', title: 'Announcements', slides: pslides, idx: -1 }; goSlide(+el.dataset.slide); });
-  $$('[data-deck="site"]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== 'site') C.deck = { kind: 'text', key: 'site', title: 'Announcements', slides, idx: -1 }; goSlide(+el.dataset.slide); });
+  $('#toSlides').onclick = () => { C.tab = 'slides'; store.set('svc_tab', C.tab); renderMain(); scrollTo(0, 0); };
+  $$('[data-deck="site"]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== 'site') C.deck = { kind: 'text', key: 'site', title: 'Announcements', slides: steady(slides), idx: -1 }; goSlide(+el.dataset.slide); });
   const own = $('#ownAnn'); own.innerHTML = '<div class="lbl">Your own announcements</div><div></div>'; viewList('announce', own.lastChild);
 }
 
@@ -768,10 +804,52 @@ function drawPicChips() {
   el.innerHTML = C.pics.slice(0, 3).map((p, i) => `<button class="chip pchip" data-pic="${i}">${p.results && p.results[0] ? `<img src="${esc(p.results[0].thumb)}" alt="">` : ''}<b>${esc(p.label)}</b><span>Show ▶</span></button>`).join('');
   $$('[data-pic]', el).forEach(b => b.onclick = () => { const p = C.pics[+b.dataset.pic]; if (p.results && p.results[0]) showPhoto(p.results[0], p.label); else { C.tab = 'pics'; renderMain(); } });
 }
+/* your own photos: upload from the phone or laptop, tap to show on the projector (kept until you delete them) */
+function loadPhotos() { fs.collection('serviceSlides').doc('_photos').get().then(d => { if (d.exists) { C.photos = d.data().items || []; store.set('svc_photos', C.photos); if (C.tab === 'pics') renderMain(); } }).catch(() => {}); }
+function savePhotoList() { store.set('svc_photos', C.photos); return fs.collection('serviceSlides').doc('_photos').set({ items: C.photos, at: Date.now() }); }
+async function uploadPhotos(files) {
+  const msg = $('#phMsg'), say = t => { if (msg) msg.innerHTML = t; };
+  const imgs = files.filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|gif)$/i.test(f.name));
+  if (!imgs.length) return say('<b style="color:var(--red)">Please choose photos</b> (JPG or PNG).');
+  if (C.photos.length + imgs.length > 60) return say('You can keep up to 60 photos. Delete some first.');
+  let done = 0; const batch = [];
+  for (const f of imgs) {
+    say(`Saving photo ${done + 1} of ${imgs.length}…`);
+    try {
+      const url = URL.createObjectURL(f);
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+      const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, scale = Math.min(1, 1920 / w, 1920 / h);
+      const c = document.createElement('canvas'); c.width = Math.round(w * scale); c.height = Math.round(h * scale); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      const id = 'ph_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), data = jpeg(c, 900000), thumb = jpeg(shrink(c, 240), 14000);
+      await fs.collection('serviceSlides').doc(id).set({ data, n: 0, at: Date.now() });
+      IMGS.set(id, data); batch.push({ id, thumb, name: f.name.replace(/\.[^.]+$/, '').slice(0, 40), at: Date.now() }); done++;
+    } catch (e) { say('<b style="color:var(--red)">Could not read ' + esc(f.name) + '.</b> iPhone HEIC photos: set Camera, Formats to "Most Compatible", or share the photo as JPG.'); }
+  }
+  C.photos = batch.concat(C.photos);
+  try { await savePhotoList(); } catch (e) { return say('<b style="color:var(--red)">Could not save.</b> Check the internet and try again.'); }
+  if (C.deck && C.deck.key === 'photos') C.deck = null;
+  toast(done + (done === 1 ? ' photo ready.' : ' photos ready.')); renderMain();
+}
+function photoDeck() { const ids = C.photos.map(p => p.id); return { kind: 'image', key: 'photos', title: 'Photos', slides: ids.map((id, i) => ({ kind: 'image', img: id, nextImg: ids[i + 1] || '', title: 'Photos', idx: i, total: ids.length })), idx: -1 }; }
+function photosHtml() {
+  return `<div class="lbl">Your photos</div>
+    <div class="row"><label class="btn red" style="cursor:pointer">⬆ Add photos<input type="file" id="phIn" accept="image/*" multiple hidden></label>
+      ${C.photos.length ? `<span class="note">${C.photos.length} photo${C.photos.length === 1 ? '' : 's'} · tap one to show it · Next moves to the next photo</span>` : ''}</div>
+    <div class="note" id="phMsg" style="margin:6px 0 8px">Choose photos from the phone's gallery (or take one). They are saved online, so a photo added on the phone shows on the projector through the laptop.</div>
+    ${C.photos.length ? `<div class="pgrid">${C.photos.map((p, i) => `<div class="pcard ph"><button data-deck="photos" data-slide="${i}" style="padding:0;width:100%"><img src="${p.thumb}" alt=""></button><span>${esc(p.name || '')}<button class="phdel" data-phdel="${esc(p.id)}" title="Delete">✕</button></span></div>`).join('')}</div>
+      <div style="margin-top:8px"><button class="btn sm" id="phClear">Delete all photos</button></div>` : ''}`;
+}
+function bindPhotos(m) {
+  $('#phIn', m).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadPhotos(f); };
+  $$('[data-deck="photos"]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== 'photos') C.deck = photoDeck(); goSlide(+el.dataset.slide); });
+  $$('[data-phdel]', m).forEach(b => b.onclick = e => { e.stopPropagation(); const id = b.dataset.phdel; if (!confirm('Delete this photo?')) return; C.photos = C.photos.filter(p => p.id !== id); savePhotoList().catch(() => {}); fs.collection('serviceSlides').doc(id).delete().catch(() => {}); if (C.deck && C.deck.key === 'photos') C.deck = null; renderMain(); });
+  const cl = $('#phClear', m); if (cl) cl.onclick = () => { if (!confirm('Delete all ' + C.photos.length + ' photos?')) return; const old = C.photos; C.photos = []; savePhotoList().catch(() => {}); old.forEach(p => fs.collection('serviceSlides').doc(p.id).delete().catch(() => {})); if (C.deck && C.deck.key === 'photos') C.deck = null; renderMain(); };
+}
 function viewPics(m) {
   const res = C.picSearch;
   const row = (p, list) => list && list.length ? `<div class="pgrid">${list.map((r, i) => `<button class="pcard" data-show="${esc(p)}|${i}"><img src="${esc(r.thumb)}" alt="" loading="lazy"><span>${esc(r.title || '')}</span></button>`).join('')}</div>` : '<div class="note">No photo found. Try other words, or make an AI picture.</div>';
-  m.innerHTML = `<h2>Pictures</h2><div class="note">While <b>Listen</b> is on (with "Also find pictures for stories" ticked), the app picks out people, places and story scenes from the sermon and finds photos here. Nothing goes on the projector until you tap a photo.</div>
+  m.innerHTML = `<h2>Sermon pictures</h2><div class="note">Your own photos are under <b>PPT and photos</b>.</div><div class="lbl">Pictures for sermon stories</div><div class="note">While <b>Listen</b> is on (with "Also find pictures for stories" ticked), the app picks out people, places and story scenes from the sermon and finds photos here. Nothing goes on the projector until you tap a photo.</div>
     <div class="row" style="margin-top:12px"><input class="search" id="picQ" style="flex:1" placeholder="Type a name or a scene: Albert Einstein, first Olympics, farmer in a field" value="${esc(C.picQ || '')}"><button class="btn red" id="picGo">Find</button></div>
     ${res ? `<div class="lbl">Photos for "${esc(res.q)}"</div>${res.busy ? '<div class="note">Looking…</div>' : row('q', res.list)}<div style="margin-top:8px"><button class="btn" id="aiQ">✨ AI picture</button> <span class="note">Makes a new picture of "${esc(res.q)}" with Gemini, for stories without a real photo.</span></div>` : ''}
     <div class="lbl">Heard in the sermon</div>
