@@ -41,6 +41,13 @@ function getImg(id) {
   return fs.collection('serviceSlides').doc(id).get().then(d => { const v = d.exists ? d.data().data : ''; if (v) IMGS.set(id, v); return v; }).catch(() => '');
 }
 
+/* videos: the file stays on the laptop (in the browser's storage); the projector screen on the same laptop plays it */
+const VDB = { db: null };
+function vdb() { return VDB.db || (VDB.db = new Promise((ok, no) => { const r = indexedDB.open('pb-service', 1); r.onupgradeneeded = () => r.result.createObjectStore('videos'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); })); }
+async function vPut(id, blob) { const db = await vdb(); return new Promise((ok, no) => { const t = db.transaction('videos', 'readwrite'); t.objectStore('videos').put(blob, id); t.oncomplete = ok; t.onerror = () => no(t.error); }); }
+async function vGet(id) { const db = await vdb(); return new Promise(ok => { const q = db.transaction('videos').objectStore('videos').get(id); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); }
+async function vDel(id) { const db = await vdb(); return new Promise(ok => { const t = db.transaction('videos', 'readwrite'); t.objectStore('videos').delete(id); t.oncomplete = ok; t.onerror = ok; }); }
+
 /* =================================== drawing a live state (projector, previews, livestream strip) =================================== */
 // live = {seq, theme, still, scale, textOff, info, kind:'logo'|'blank'|'song'|'verse'|'text'|'timer', title, text, ref, refKn, en, kn, langs, timerEnd, timerLabel, idx, total, strip}
 const BLANK_LIVE = { seq: 0, theme: 'church', still: false, scale: 1, textOff: false, info: true, kind: 'logo', langs: 'both', strip: true };
@@ -61,6 +68,7 @@ function innerHtml(L) {
     case 'text': return `${L.title ? `<div class="ttl">${esc(L.title)}</div>` : ''}<div class="lyr">${esc(L.text)}</div>`;
     case 'timer': return `${L.timerLabel ? `<div class="clabel">${esc(L.timerLabel)}</div>` : ''}<div class="clock">${clockText(L)}</div>`;
     case 'image': return '<img class="pimg" alt="">';
+    case 'video': return MODE === 'screen' ? '<video class="pimg" playsinline preload="auto"></video><div class="vhint" hidden>Click the screen once to turn on the sound</div>' : `<img class="pimg" alt="" src="${esc(L.thumb || '')}"><div class="pcap">▶ ${esc(L.title || 'Video')}${L.paused ? ' (paused)' : ''}</div>`;
     case 'photo': return `<img class="pimg" alt="" src="${esc(L.url)}">${L.caption ? `<div class="pcap">${esc(L.caption)}</div>` : ''}`;
     case 'logo': return `<div class="logo"><svg viewBox="0 0 640 512"><path d="${HANDS}"/></svg><div class="l1">Prarthana Bhavan</div><div class="l2">ಪ್ರಾರ್ಥನಾ ಭವನ</div></div>`;
     default: return '';
@@ -89,21 +97,41 @@ function paint(st, L, opt = {}) {
   st.classList.toggle('pdark', th.dark); st.style.setProperty('--pfg', th.fg);
   st.classList.toggle('still', !!L.still);
   st.classList.toggle('text-off', !!L.textOff);
-  st.classList.toggle('img', L.kind === 'image' || L.kind === 'photo');
+  st.classList.toggle('img', L.kind === 'image' || L.kind === 'photo' || L.kind === 'video');
   const html = innerHtml(L), inner = $('.inner', st);
   const tag = L.info && L.kind === 'song' && L.title ? `${L.title} · ${L.idx + 1} / ${L.total}` : L.info && L.kind === 'verse' ? (L.langs === 'en' ? 'KJV' : L.langs === 'kn' ? 'IRV ಕನ್ನಡ' : 'KJV · IRV ಕನ್ನಡ') : '';
   $('.tag', st).textContent = tag;
-  const key = L.kind + '|' + html + '|' + L.scale + '|' + L.theme + '|' + (L.img || '') + '|' + (L.fs || 0);
+  const key = L.kind + '|' + (L.kind === 'video' && MODE === 'screen' ? L.vid : html) + '|' + L.scale + '|' + L.theme + '|' + (L.img || '') + '|' + (L.fs || 0);
+  if (L.kind === 'video' && MODE === 'screen' && st._key === key) { videoState(st, L); return; }
   if (L.kind === 'photo') $('.tag', st).textContent = L.credit || '';
   if (st._key === key && L.kind !== 'timer') return;
   const swap = () => {
     inner.innerHTML = html; st._key = key;
     if (L.kind === 'image') { inner.style.fontSize = ''; getImg(L.img).then(src => { if (st._key === key) $('.pimg', st).src = src; }); getImg(L.nextImg); }
+    else if (L.kind === 'video') { if (MODE === 'screen') loadVideo(st, L); }
     else if (L.kind !== 'photo') fit(st, L);
   };
   if (opt.animate && st._key && L.kind !== 'timer' && st._key.split('|')[0] !== 'timer') { st.classList.add('fade'); setTimeout(() => { swap(); st.classList.remove('fade'); }, 180); }
   else swap();
 }
+
+/* the projector screen plays the video from this laptop's storage and follows Play, Pause and Restart */
+let VID = { id: '', url: '', restart: 0 };
+async function loadVideo(st, L) {
+  const v = $('video', st); if (!v) return;
+  if (VID.id !== L.vid) { if (VID.url) URL.revokeObjectURL(VID.url); const blob = await vGet(L.vid); if (!blob) { $('.inner', st).innerHTML = '<div style="color:#fff;font:500 28px var(--f);padding:20px">This video was added on another computer.<br>Add it on this laptop to play it here.</div>'; return; } VID = { id: L.vid, url: URL.createObjectURL(blob), restart: L.restart || 0 }; }
+  v.src = VID.url; v.currentTime = 0; VID.restart = L.restart || 0;
+  v.onended = () => post({ vidStat: { id: L.vid, t: v.duration, d: v.duration, paused: true, ended: true } });
+  videoState(st, L);
+}
+function videoState(st, L) {
+  const v = $('video', st); if (!v || !v.src) return;
+  if ((L.restart || 0) !== VID.restart) { VID.restart = L.restart || 0; v.currentTime = 0; }
+  v.volume = L.volume == null ? 1 : L.volume;
+  if (L.paused) v.pause();
+  else v.play().catch(() => { v.muted = true; v.play().catch(() => {}); const h = $('.vhint', st); if (h) h.hidden = false; });
+}
+const post = m => bc && bc.postMessage(m);
 
 /* =================================== the projector screen =================================== */
 function runScreen() {
@@ -119,6 +147,8 @@ function runScreen() {
   // full screen on click or F; the mouse pointer hides when still
   const hint = document.createElement('div'); hint.className = 'fshint'; hint.textContent = 'Click anywhere or press F for full screen'; document.body.appendChild(hint);
   setTimeout(() => hint.style.opacity = 0, 4000);
+  addEventListener('click', () => { const v = $('video', st); if (v && v.muted) { v.muted = false; const h = $('.vhint', st); if (h) h.hidden = true; } });
+  setInterval(() => { const v = $('video', st); if (v && L.kind === 'video' && v.src) post({ vidStat: { id: L.vid, t: v.currentTime, d: v.duration || 0, paused: v.paused } }); }, 500);
   const fsOn = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); hint.remove(); };
   addEventListener('click', fsOn); addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') fsOn(); });
   let ct; addEventListener('mousemove', () => { document.body.classList.add('cur'); clearTimeout(ct); ct = setTimeout(() => document.body.classList.remove('cur'), 2000); });
@@ -154,7 +184,7 @@ const C = {
   user: null, live: Object.assign({}, BLANK_LIVE, store.get('svc_live', {})),
   tab: store.get('svc_tab', 'songs'),
   songs: store.get('svc_songs', []), today: store.get('svc_today', []),
-  site: store.get('svc_site', {}), ppt: store.get('svc_ppt', null), photos: store.get('svc_photos', []),
+  site: store.get('svc_site', {}), ppt: store.get('svc_ppt', null), photos: store.get('svc_photos', []), videos: store.get('svc_videos', []), vstat: null,
   deck: null,          // {kind, title, slides:[live fragments], idx, key}
   bible: { en: null, kn: null, loading: null, book: null, chapter: null },
   lists: store.get('svc_lists', { prayer: [], announce: [] }),
@@ -280,15 +310,15 @@ function goSlide(i) {
   send(Object.assign({ textOff: false }, d.slides[i], keep()));
   markSlides();
 }
-function next() { if (C.live.kind === 'timer' || !C.deck) return; if (C.deck.idx < C.deck.slides.length - 1) goSlide(C.deck.idx + 1); }
-function back() { if (C.live.kind === 'timer' || !C.deck) return; if (C.deck.idx > 0) goSlide(C.deck.idx - 1); }
+function next() { if (C.live.kind === 'video') return vToggle(); if (C.live.kind === 'timer' || !C.deck) return; if (C.deck.idx < C.deck.slides.length - 1) goSlide(C.deck.idx + 1); }
+function back() { if (C.live.kind === 'video') return vRestart(); if (C.live.kind === 'timer' || !C.deck) return; if (C.deck.idx > 0) goSlide(C.deck.idx - 1); }
 function markSlides() {
   $$('[data-slide]').forEach(el => { const i = +el.dataset.slide, on = C.deck && el.dataset.deck === C.deck.key; el.classList.toggle('live', on && i === C.deck.idx && C.live.kind === C.deck.kind); el.classList.toggle('next', on && i === C.deck.idx + 1); });
   const lv = $('.vr.live'); if (lv && C.tab === 'bible') lv.scrollIntoView({ block: 'nearest' });
 }
 
 /* ---------- control screen ---------- */
-const NAV = [['songs', 'Songs', 'M9 18V5l12-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm12-2a3 3 0 11-6 0 3 3 0 016 0z'], ['bible', 'Bible', 'M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14zM4 19.5A2.5 2.5 0 006.5 22H20v-5'], ['prayer', 'Prayer points', 'M12 21s-7-4.35-7-10a4 4 0 017-2.65A4 4 0 0119 11c0 5.65-7 10-7 10z'], ['slides', 'PPT and photos', 'M3 4h18v12H3zM8 20h8M12 16v4M7 12l3-3 2 2 3-3 2 2'], ['announce', 'Announcements', 'M3 11l15-5v12L3 13v-2zm4 2v5a2 2 0 004 0v-3'], ['pics', 'Sermon pictures', 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15.5 9.5a1.5 1.5 0 100-.01'], ['timer', 'Timer', 'M12 8v5l3 2M9 2h6M12 22a8 8 0 100-16 8 8 0 000 16z'], ['history', 'Song history', 'M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2'], ['look', 'Settings', 'M12 3a9 9 0 000 18c1 0 1.5-.8 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.4 1.5-1.4H16a5 5 0 005-5c0-4.4-4-8-9-8zM6.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z']];
+const NAV = [['songs', 'Songs', 'M9 18V5l12-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm12-2a3 3 0 11-6 0 3 3 0 016 0z'], ['bible', 'Bible', 'M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14zM4 19.5A2.5 2.5 0 006.5 22H20v-5'], ['prayer', 'Prayer points', 'M12 21s-7-4.35-7-10a4 4 0 017-2.65A4 4 0 0119 11c0 5.65-7 10-7 10z'], ['slides', 'PPT, photos and videos', 'M3 4h18v12H3zM8 20h8M12 16v4M7 12l3-3 2 2 3-3 2 2'], ['announce', 'Announcements', 'M3 11l15-5v12L3 13v-2zm4 2v5a2 2 0 004 0v-3'], ['pics', 'Sermon pictures', 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15.5 9.5a1.5 1.5 0 100-.01'], ['timer', 'Timer', 'M12 8v5l3 2M9 2h6M12 22a8 8 0 100-16 8 8 0 000 16z'], ['history', 'Song history', 'M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2'], ['look', 'Settings', 'M12 3a9 9 0 000 18c1 0 1.5-.8 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.4 1.5-1.4H16a5 5 0 005-5c0-4.4-4-8-9-8zM6.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z']];
 const ico = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 function runControl() {
   $('#root').innerHTML = `<div class="gate" id="gate"><div class="box"><svg width="54" height="44" viewBox="0 0 640 512" fill="#C9A227"><path d="${HANDS}"/></svg><h1>Service</h1><p>Songs, Bible verses, prayer points and announcements on the projector.</p>
@@ -363,6 +393,7 @@ function buildControl() {
       <div class="big"><button class="btn" id="bBack">◀ Back</button><button class="btn red" id="bNext">Next ▶</button></div>
       <div class="btns3"><button class="btn" id="bLogo">Logo</button><button class="btn" id="bBlank">Blank</button><button class="btn" id="bOff">Text off</button>
         <button class="btn" id="bMinus">A−</button><button class="btn" id="bPlus">A+</button><button class="btn" id="bScript" title="Switch the song between English letters and its own script">Script</button></div>
+      <div class="vbar" id="vbar" hidden><button class="btn" id="vRe">⟲ Restart</button><button class="btn red" id="vPl">⏸ Pause</button><span id="vTime">0:00</span></div>
       <div class="lbl" style="margin:6px 0 0">Coming next</div><div class="pv nxt" id="pvNext"></div>
       <button class="btn" id="bOpen">Open projector screen ⧉</button>
       <div class="note" style="font-size:12.5px">Keys: Space or → next, ← back, B blank, L logo, T text off, F open screen, / search. A presentation clicker works too.</div>
@@ -380,9 +411,11 @@ function buildControl() {
   $('#bPlus').onclick = () => send({ scale: Math.min(1.6, +(C.live.scale + .1).toFixed(2)) }, { animate: false });
   $('#bScript').onclick = () => { C.script = !C.script; if (C.deck && C.deck.kind === 'song') openSong(C.deck.song, C.deck.idx); $('#bScript').classList.toggle('on', C.script); };
   $('#bOpen').onclick = openScreen;
+  $('#vPl').onclick = vToggle; $('#vRe').onclick = vRestart;
   setupKeys(); setupListen();
   loadSongs(); loadSite(); loadLists(); loadHistory(); loadPpt(); loadPhotos();
-  if (bc) bc.onmessage = e => { if (e.data && e.data.hello === 'screen') { setScreen(true); bc.postMessage(C.live); } };
+  if (bc) bc.onmessage = e => { const d = e.data || {}; if (d.hello === 'screen') { setScreen(true); bc.postMessage(C.live); } if (d.vidStat) { C.vstat = d.vidStat; drawVbar(); } };
+  fs.collection('serviceData').doc('videos').get().then(d => { if (d.exists) { C.videos = d.data().items || []; store.set('svc_videos', C.videos); if (C.tab === 'slides') renderMain(); } }).catch(() => {});
   setInterval(() => { if (C.live.kind === 'timer') { drawPreviews(false); const tb = $('#tclock'); if (tb) tb.textContent = clockText(C.live); } }, 500);
   addEventListener('resize', () => { C.pvLive._key = C.pvNext._key = ''; drawPreviews(false); });
   renderMain(); drawPreviews(false);
@@ -406,6 +439,7 @@ function drawPreviews(animate) {
   $('#bOff') && $('#bOff').classList.toggle('on', !!C.live.textOff);
   $('#bLogo') && $('#bLogo').classList.toggle('on', C.live.kind === 'logo');
   $('#bBlank') && $('#bBlank').classList.toggle('on', C.live.kind === 'blank');
+  drawVbar();
 }
 
 /* ---------- the middle part, one screen per section ---------- */
@@ -506,16 +540,17 @@ function loadSite() {
 function viewSlides(m) {
   const P = C.ppt, pslides = P && P.ids ? P.ids.map((id, i) => ({ kind: 'image', img: id, nextImg: P.ids[i + 1] || '', title: 'Announcements', idx: i, total: P.ids.length })) : [];
   const updated = P && P.at ? new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(P.at)) : '';
-  m.innerHTML = `<h2>PPT and photos</h2>
+  m.innerHTML = `<h2>PPT, photos and videos</h2>
     <div class="lbl">Announcements PPT (as a PDF)</div>
     <div class="row"><label class="btn red" style="cursor:pointer">⬆ Upload this week's slides<input type="file" id="pptIn" accept=".pdf,application/pdf,image/*,.pptx,.ppt,.key" multiple hidden></label>
       ${P && P.ids ? `<span class="note">${P.ids.length} slides · ${esc(P.name || '')} · updated ${esc(updated)}</span>` : ''}</div>
     <div class="note" id="pptMsg" style="margin:6px 0 10px">Save the deck as a <b>PDF</b> first. PowerPoint: File, Save As, PDF. Google Slides: File, Download, PDF document. Slide pictures (JPG or PNG) work too.</div>
     ${pslides.length ? `<div class="slides">${P.thumbs.map((t, i) => `<button class="sl" data-deck="ppt" data-slide="${i}" style="padding:0;min-height:0;background:#000"><img src="${t}" alt="" style="width:100%;display:block;aspect-ratio:16/9;object-fit:contain"><i style="background:#000a;padding:0 5px;border-radius:4px">${i + 1}</i></button>`).join('')}</div>` : ''}
-    <div style="margin-top:26px">${photosHtml()}</div>`;
+    <div style="margin-top:26px">${photosHtml()}</div>
+    <div style="margin-top:26px">${videosHtml()}</div>`;
   $('#pptIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadSlides(f); };
   $$('[data-deck="ppt"]', m).forEach(el => el.onclick = () => { if (!C.deck || C.deck.key !== 'ppt') C.deck = { kind: 'image', key: 'ppt', title: 'Announcements', slides: pslides, idx: -1 }; goSlide(+el.dataset.slide); });
-  bindPhotos(m);
+  bindPhotos(m); bindVideos(m);
 }
 function viewAnnounce(m) {
   const today = istDay(), until = istDay(new Date(Date.now() + 35 * 864e5));
@@ -832,6 +867,47 @@ async function uploadPhotos(files) {
   toast(done + (done === 1 ? ' photo ready.' : ' photos ready.')); renderMain();
 }
 function photoDeck() { const ids = C.photos.map(p => p.id); return { kind: 'image', key: 'photos', title: 'Photos', slides: ids.map((id, i) => ({ kind: 'image', img: id, nextImg: ids[i + 1] || '', title: 'Photos', idx: i, total: ids.length })), idx: -1 }; }
+/* videos (on this laptop) */
+const mmss = t => { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+function saveVideoList() { store.set('svc_videos', C.videos); fs.collection('serviceData').doc('videos').set({ items: C.videos, at: Date.now() }).catch(() => {}); }
+async function addVideos(files) {
+  const msg = $('#vMsg'), say = t => { if (msg) msg.innerHTML = t; };
+  for (const f of files.filter(f => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name))) {
+    say('Adding ' + esc(f.name) + '…');
+    try {
+      const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      await vPut(id, f);
+      const meta = await new Promise(ok => { const v = document.createElement('video'); v.muted = true; v.preload = 'metadata'; v.src = URL.createObjectURL(f);
+        const done = thumb => { URL.revokeObjectURL(v.src); ok({ d: v.duration || 0, thumb }); };
+        v.onloadeddata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 2); };
+        v.onseeked = () => { try { const c = document.createElement('canvas'), w = 320; c.width = w; c.height = Math.round((v.videoHeight || 180) * w / (v.videoWidth || 320)); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); done(c.toDataURL('image/jpeg', .6)); } catch (e) { done(''); } };
+        v.onerror = () => done(''); setTimeout(() => done(''), 8000); });
+      C.videos.unshift({ id, name: f.name.replace(/\.[^.]+$/, '').slice(0, 50), d: meta.d, thumb: meta.thumb, size: f.size, at: Date.now() });
+    } catch (e) { say('<b style="color:var(--red)">Could not add ' + esc(f.name) + '.</b> The laptop may be short of space.'); return; }
+  }
+  saveVideoList(); toast('Video ready.'); renderMain();
+}
+function showVideo(v) { send(Object.assign({ kind: 'video', textOff: false, vid: v.id, title: v.name, thumb: v.thumb || '', paused: false, restart: Date.now(), volume: 1 }, keep())); C.deck = null; C.vstat = null; renderMain(); }
+function vToggle() { if (C.live.kind !== 'video') return; send({ paused: !C.live.paused }, { animate: false }); }
+function vRestart() { if (C.live.kind !== 'video') return; send({ restart: Date.now(), paused: false }, { animate: false }); }
+function drawVbar() {
+  const bar = $('#vbar'); if (!bar) return; const on = C.live.kind === 'video'; bar.hidden = !on; if (!on) return;
+  $('#vPl').textContent = C.live.paused ? '▶ Play' : '⏸ Pause';
+  const st = C.vstat && C.vstat.id === C.live.vid ? C.vstat : null;
+  $('#vTime').textContent = st ? mmss(st.t) + ' / ' + mmss(st.d) + (st.ended ? ' · ended' : '') : (C.videos.find(v => v.id === C.live.vid) ? 'on the projector' : '');
+}
+function videosHtml() {
+  return `<div class="lbl">Videos</div>
+    <div class="row"><label class="btn red" style="cursor:pointer">⬆ Add video<input type="file" id="vIn" accept="video/*" multiple hidden></label>
+      ${C.videos.length ? `<span class="note">${C.videos.length} video${C.videos.length === 1 ? '' : 's'} · tap one to play it on the projector</span>` : ''}</div>
+    <div class="note" id="vMsg" style="margin:6px 0 8px">Add videos <b>on the laptop that is connected to the projector</b>: the video stays on that laptop, so it plays smoothly with no upload and no size limit. From your phone you can then play, pause and restart it. Videos made on the phone: send them to the laptop first (WhatsApp Web, Google Drive or a cable).</div>
+    ${C.videos.length ? `<div class="pgrid">${C.videos.map((v, i) => `<div class="pcard ph${C.live.kind === 'video' && C.live.vid === v.id ? ' on' : ''}"><button data-vid="${i}" style="padding:0;width:100%;position:relative">${v.thumb ? `<img src="${v.thumb}" alt="">` : '<div class="vph">▶</div>'}<em class="vdur">${mmss(v.d)}</em></button><span>${esc(v.name)}<button class="phdel" data-vdel="${esc(v.id)}" title="Remove">✕</button></span></div>`).join('')}</div>` : ''}`;
+}
+function bindVideos(m) {
+  $('#vIn', m).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addVideos(f); };
+  $$('[data-vid]', m).forEach(b => b.onclick = () => showVideo(C.videos[+b.dataset.vid]));
+  $$('[data-vdel]', m).forEach(b => b.onclick = e => { e.stopPropagation(); const id = b.dataset.vdel; if (!confirm('Remove this video from the app?')) return; C.videos = C.videos.filter(v => v.id !== id); vDel(id); saveVideoList(); if (C.live.kind === 'video' && C.live.vid === id) send(Object.assign({ kind: 'logo' }, keep())); renderMain(); });
+}
 function photosHtml() {
   return `<div class="lbl">Your photos</div>
     <div class="row"><label class="btn red" style="cursor:pointer">⬆ Add photos<input type="file" id="phIn" accept="image/*" multiple hidden></label>

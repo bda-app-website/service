@@ -42,18 +42,24 @@ The Bible is inside the app and works without internet:
    - Choose the language the preacher speaks.
    - It works in Chrome only, and best with a clear microphone near the speaker.
 7. **Prayer points** and **Announcements:** each line becomes one slide. Announcements also come straight from the church calendar on the homepage.
-8. **Announcements PPT:** each week, save the announcements deck as a **PDF**, then upload it under **PPT and photos** with **Upload this week's slides**. Each page becomes a slide, shown full screen, and Next moves through them. A new upload replaces last week's slides.
+8. **Announcements PPT:** each week, save the announcements deck as a **PDF**, then upload it under **PPT, photos and videos** with **Upload this week's slides**. Each page becomes a slide, shown full screen, and Next moves through them. A new upload replaces last week's slides.
    - PowerPoint: File, Save As, PDF.
    - Google Slides: File, Download, PDF document.
    - Slide pictures (JPG or PNG) work too.
-9. **Your photos:** under **PPT and photos**, press **Add photos** and choose from the phone's gallery, or take a photo. Tap a photo to show it on the projector, and Next moves to the next one. Photos stay until you delete them (up to 60), and a photo added on the phone shows through the laptop straight away. The announcements PPT can be uploaded from the phone the same way.
-10. **Sermon pictures:** tick "Also find pictures for stories" in the Listen box. When the preacher talks about someone like Albert Einstein, a place, a historic event or a story scene (a farmer in a field), the app finds photos and shows them on the laptop. Tap one to put it on the projector.
+9. **Your photos:** under **PPT, photos and videos**, press **Add photos** and choose from the phone's gallery, or take a photo. Tap a photo to show it on the projector, and Next moves to the next one. Photos stay until you delete them (up to 60), and a photo added on the phone shows through the laptop straight away. The announcements PPT can be uploaded from the phone the same way.
+10. **Videos:** under **PPT, photos and videos**, press **Add video** on the laptop that is connected to the projector. The video stays on that laptop, so it plays smoothly with no upload and no size limit. Tap it to play on the projector, with sound through the laptop.
+    - **⏸ Pause** and **⟲ Restart** appear on the right, with the time.
+    - On the laptop, Space also pauses and plays, and ← restarts.
+    - From the phone you can also play, pause and restart a video the laptop has.
+    - Remove it with ✕ when you are done.
+    - Videos made on the phone: send them to the laptop first, with WhatsApp Web, Google Drive or a cable.
+11. **Sermon pictures:** tick "Also find pictures for stories" in the Listen box. When the preacher talks about someone like Albert Einstein, a place, a historic event or a story scene (a farmer in a field), the app finds photos and shows them on the laptop. Tap one to put it on the projector.
    - Photos come from Wikipedia and Wikimedia Commons. They're free to use, and the photographer's name shows small in the corner.
    - **✨ AI picture** makes a new picture with Gemini, for stories with no real photo.
    - You can also type a name or a scene yourself under Pictures.
    - It uses the church Gemini key saved in the Songbook, and it needs the internet.
-11. **Timer:** choose the minutes, add words like "We begin in", then press Start.
-12. **Settings:**
+12. **Timer:** choose the minutes, add words like "We begin in", then press Start.
+13. **Settings:**
    - the 9 backgrounds (the Songbook themes plus Church),
    - the moving background on or off,
    - text size,
