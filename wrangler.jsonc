@@ -1,7 +1,9 @@
-// Cloudflare settings for the Prarthana Bhavan service app (service.prarthanabhavan.com).
-// Only files: the app, the two Bibles and the icons. /screen and /overlay open the same app.
 {
-  "name": "service",
-  "compatibility_date": "2025-09-01",
-  "assets": { "directory": "./public", "not_found_handling": "single-page-application" }
+  "name": "gallery",
+  "main": "worker.js",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": true,
+  "keep_vars": true,
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "church-gallery" }]
 }

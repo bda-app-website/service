@@ -1,4 +1,5 @@
-/bible/*
-  Cache-Control: public, max-age=2592000
-/sw.js
-  Cache-Control: no-cache
+/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
